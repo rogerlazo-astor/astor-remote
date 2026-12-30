@@ -2,12 +2,13 @@
 "use strict";
 const $=id=>document.getElementById(id),cfg=window.ASTOR_CLOUD_CONFIG;
 const login=$("signin"), form=$("leadForm"), dashboard=$("dashboard"), status=$("status");
-const stages=["Nueva consulta","Contactado","Evaluación coordinada","Cotizado","Pago confirmado","Cerrado","No concretado"];
+const {stageChoices,latestCatalog,filterCatalog}=window.ASTOR_GESTION;
 const fmt=n=>new Intl.NumberFormat("es-CL",{style:"currency",currency:"CLP",maximumFractionDigits:0}).format(n||0);
+const modeLabels={unknown:"Por definir",prescription:"Con orden médica","remote-eval":"Sin orden médica"};
 const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Santiago"}).format(new Date());
-let token=null,expires=0,rows=[],active=null,timer=null,epoch=0;
+let token=null,expires=0,rows=[],active=null,timer=null,epoch=0,catalogRows=[];
 function message(s,error=false){status.textContent=s;status.classList.toggle("error",error);}
-function clearSession(s="Sesión cerrada."){epoch++;token=null;expires=0;rows=[];active=null;clearTimeout(timer);form.reset();$("rows").replaceChildren();["total","due","paid"].forEach(x=>$(x).textContent="0");$("revenue").textContent="$0";dashboard.hidden=true;$("login").hidden=false;$("logout").hidden=true;login.reset();message(s);}
+function clearSession(s="Sesión cerrada."){epoch++;token=null;expires=0;rows=[];active=null;catalogRows=[];clearTimeout(timer);form.reset();$("catalogRows").replaceChildren();$("catalogCount").textContent="";$("catalogBody").hidden=true;$("catalogSearch").value="";$("catalogSite").value="";$("rows").replaceChildren();["total","due","paid"].forEach(x=>$(x).textContent="0");$("revenue").textContent="$0";dashboard.hidden=true;$("login").hidden=false;$("logout").hidden=true;login.reset();message(s);}
 function touch(){if(!token)return;clearTimeout(timer);timer=setTimeout(()=>clearSession("Sesión cerrada por inactividad. Ingresa nuevamente."),15*60*1000);}
 document.addEventListener("pointerdown",touch);document.addEventListener("keydown",touch);
 async function request(path,{method="GET",body,auth=true,prefer}={}){
@@ -30,15 +31,19 @@ login.addEventListener("submit",async e=>{
  }catch(err){clearSession(err.message);}finally{b.disabled=false;}
 });
 $("logout").addEventListener("click",async()=>{const t=token;clearSession();if(t)try{await fetch(cfg.supabaseUrl+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:cfg.publishableKey,Authorization:"Bearer "+t}});}catch{}});
-const fields=["contact_name","phone","city","source","next_contact","stage","quote_amount","paid_amount","paid_at","payment_ref"];
+const fields=["contact_name","phone","city","source","care_path","next_contact","stage","quote_amount","paid_amount","paid_at","payment_ref"];
 function edit(row){
  active=row;form.reset();$("editorTitle").textContent=row?"Actualizar consulta":"Nueva consulta";$("cancel").hidden=!row;
  fields.forEach(k=>{if(k!=="stage"&&row&&row[k]!=null)form.elements[k].value=row[k];});
- const current=row?.stage||"Nueva consulta",choices=[current];
- if(row&&!["Cerrado","No concretado"].includes(current)){choices.push(stages[stages.indexOf(current)+1]);if(stages.indexOf(current)<4)choices.push("No concretado");}
- $("stage").replaceChildren(...choices.map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));
- $("stage").value=current;toggle();
+ form.elements.care_path.disabled=["Cotizado","Pago confirmado","Cerrado","No concretado"].includes(row?.stage);
+ chooseStages(row?.stage||"Nueva consulta");
 }
+function chooseStages(preferred){
+ const current=active?.stage||"Nueva consulta",choices=stageChoices(current,form.elements.care_path.value,Boolean(active));
+ $("stage").replaceChildren(...choices.map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));
+ $("stage").value=choices.includes(preferred)?preferred:current;toggle();
+}
+$("carePath").addEventListener("change",()=>chooseStages($("stage").value));
 function toggle(){
  const s=$("stage").value,paid=["Pago confirmado","Cerrado"].includes(s),locked=["Pago confirmado","Cerrado"].includes(active?.stage);
  $("quoteBox").hidden=!["Cotizado","Pago confirmado","Cerrado"].includes(s);
@@ -56,17 +61,43 @@ function render(){
  const paid=rows.filter(r=>["Pago confirmado","Cerrado"].includes(r.stage));$("total").textContent=rows.length;$("due").textContent=rows.filter(due).length;$("paid").textContent=paid.length;$("revenue").textContent=fmt(paid.reduce((s,r)=>s+(r.paid_amount||0),0));$("scope").textContent=rows.length===500?"Mostrando 500 consultas más recientes":"Consultas cargadas: "+rows.length;
  const f=$("filter").value, q=$("search").value.toLowerCase().trim(),filtered=rows.filter(r=>(f==="Todos"||(f==="Seguimiento pendiente"?due(r):r.stage===f))&&[r.contact_name,r.phone,r.city].join(" ").toLowerCase().includes(q)).sort((a,b)=>String(a.next_contact||"9999").localeCompare(String(b.next_contact||"9999")));
  const container=$("rows");container.replaceChildren();if(!filtered.length)container.append(el("p","No hay consultas en este filtro.","muted"));
- for(const r of filtered){const item=el("article","",due(r)?"lead overdue":"lead");item.append(el("h3",r.contact_name),el("p",r.phone+" · "+r.city),el("span",r.stage,"stage"),el("p",r.source+" · "+(r.next_contact?"Próximo contacto "+r.next_contact:"Sin próximo contacto")),el("p",r.paid_amount?"Pago conciliado: "+fmt(r.paid_amount):r.quote_amount?"Cotizado: "+fmt(r.quote_amount):"Sin cotización"));const b=el("button","Abrir y actualizar");b.type="button";b.addEventListener("click",()=>{edit(r);$("editorTitle").scrollIntoView({behavior:"smooth",block:"start"});});item.append(b);container.append(item);}
+ for(const r of filtered){const item=el("article","",due(r)?"lead overdue":"lead");item.append(el("h3",r.contact_name),el("p",r.phone+" · "+r.city),el("span",r.stage,"stage"),el("p",(modeLabels[r.care_path]||modeLabels.unknown)+" · "+r.source+" · "+(r.next_contact?"Próximo contacto "+r.next_contact:"Sin próximo contacto")),el("p",r.paid_amount?"Pago conciliado: "+fmt(r.paid_amount):r.quote_amount?"Cotizado: "+fmt(r.quote_amount):"Sin cotización"));const b=el("button","Abrir y actualizar");b.type="button";b.addEventListener("click",()=>{edit(r);$("editorTitle").scrollIntoView({behavior:"smooth",block:"start"});});item.append(b);container.append(item);}
 }
 $("filter").addEventListener("change",render);$("search").addEventListener("input",render);$("reload").addEventListener("click",async()=>{try{await load();message("Consultas actualizadas.");}catch(e){message(e.message,true);}});
 form.addEventListener("submit",async e=>{
  e.preventDefault();if(!token)return;
  const v=k=>form.elements[k].value.trim(),s=v("stage"),quoted=["Cotizado","Pago confirmado","Cerrado"].includes(s),paid=["Pago confirmado","Cerrado"].includes(s),locked=["Pago confirmado","Cerrado"].includes(active?.stage);
- const body={contact_name:v("contact_name"),phone:v("phone"),city:v("city"),source:v("source"),next_contact:v("next_contact")||null,stage:s};
+ const body={contact_name:v("contact_name"),phone:v("phone"),city:v("city"),source:v("source"),care_path:v("care_path"),next_contact:v("next_contact")||null,stage:s};
  if(!/^\+?[0-9() .-]{7,25}$/.test(body.phone)||body.phone.replace(/\D/g,"").length<7||body.phone.replace(/\D/g,"").length>15){message("Revisa el teléfono.",true);return;}
  if(active){body.version=active.version;body.quote_amount=quoted?Number(v("quote_amount")):null;}
  if(paid){if(!locked&&(!form.elements.verified.checked||Number(v("paid_amount"))!==Number(v("quote_amount")))){message("Confirma el monto exacto y la conciliación del pago.",true);return;}body.paid_amount=Number(v("paid_amount"));body.paid_at=v("paid_at");body.payment_ref=v("payment_ref");}
  const b=$("save");b.disabled=true;message("Guardando...");
  try{const path="/rest/v1/astor_remote_leads"+(active?"?id=eq."+encodeURIComponent(active.id)+"&version=eq."+encodeURIComponent(active.version):"");const saved=await request(path,{method:active?"PATCH":"POST",body,prefer:"return=representation"});if(!Array.isArray(saved)||!saved.length){message("La consulta cambió en otro dispositivo. Actualiza antes de volver a editar.",true);await load();return;}edit(null);await load();message("Consulta guardada correctamente.");}catch(err){message(err.message,true);}finally{b.disabled=false;}
 });
+
+// Reference lookup: values originate only from the authenticated ASTOR table.
+// No client-side price is authoritative, and never copy a reference into a final quote automatically.
+function renderCatalog(){
+ const site=$("catalogSite").value, text=$("catalogSearch").value.trim().toLowerCase();
+ const filtered=filterCatalog(catalogRows,site,text);
+ $("catalogCount").textContent=filtered.length+" referencias · "+(catalogRows[0]?.catalog_version||"sin versión")+" · Solo consulta interna";
+ const box=$("catalogRows");box.replaceChildren();
+ if(!filtered.length){box.append(el("p","No hay referencias para este filtro.","muted"));return;}
+ for(const r of filtered){
+  const item=el("article","","catalog-row"),info=el("div",""),price=el("div","","price");
+  info.append(el("b",r.name),el("small","SKU "+r.sku+" · "+(r.site==="national"?"Nacional":r.site==="arica"?"Arica":r.site==="iquique"?"Iquique":"Sede por confirmar")+" · "+r.reference_date));
+  price.append(el("strong",r.price_clp>0?fmt(r.price_clp):"Por confirmar"),el("small","Referencia no publicada"));
+  item.append(info,price);box.append(item);
+ }
+}
+$("catalogLoad").addEventListener("click",async()=>{
+ const b=$("catalogLoad"),version=epoch;b.disabled=true;
+ try{
+  const data=await request("/rest/v1/astor_catalog_reference?select=catalog_version,sku,name,item_group,site,variant,price_clp,reference_date&order=reference_date.desc,name.asc&limit=500");
+  if(epoch!==version||!token)return;
+  catalogRows=latestCatalog(data);$("catalogBody").hidden=false;renderCatalog();
+ }catch(e){if(epoch===version)message(e.message,true);}finally{b.disabled=false;}
+});
+$("catalogSite").addEventListener("change",renderCatalog);
+$("catalogSearch").addEventListener("input",renderCatalog);
 })();
