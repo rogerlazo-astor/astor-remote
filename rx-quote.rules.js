@@ -1,5 +1,5 @@
 /* ASTOR: cotización de órdenes explícitas. Sin OCR, ni diagnóstico, ni cobro.
- * Usar en servidor con catálogo autorizado Bsale, nunca confiar en el cliente.
+ * Usar en servidor con catálogo propio ASTOR, nunca confiar en el cliente.
  * Solo implementa realce de talón independiente y plantilla tradicional explícita.
  */
 'use strict';
@@ -27,23 +27,44 @@ function quotePrescription(rx, catalog, now = new Date()) {
   } else if (rx.kind === 'generic_insole') {
     return review('Plantilla sin tecnología definida: falta confirmar la regla comercial para receta tradicional');
   } else if (rx.kind === 'complete_plus_lift') {
-    return review('Plantilla completa + realce: confirmar composición, lateralidad, rango y variante Bsale');
+    return review('Plantilla completa + realce: confirmar composición, lateralidad, rango y variante ASTOR');
   } else if (rx.kind === 'custom_correction') {
     return review('Cuña, barra retrocapital, soporte o descarga: comprobar si está incluido en el SKU sin modificar la receta');
   } else return review('Tipo de producto sin correspondencia inequívoca');
   const t = new Date(now).getTime();
   if (!Number.isFinite(t)) return review('Fecha no válida');
+  // La lista privada de ASTOR es la autoridad comercial; la procedencia
+  // original puede ser una exportación de cualquier proveedor.
   const matches = Array.isArray(catalog) ? catalog.filter(x =>
-    x && x.site === rx.site && x.variant === variant && x.active === true &&
-    x.source === 'bsale' && x.verified === true && typeof x.variantId === 'string' && x.variantId &&
-    typeof x.priceListId === 'string' && x.priceListId &&
-    x.currency === 'CLP' && x.taxIncluded === true && Number.isSafeInteger(x.price) && x.price > 0 &&
-    Number.isFinite(Date.parse(x.verifiedAt)) && Date.parse(x.verifiedAt) <= t &&
-    Number.isFinite(Date.parse(x.validUntil)) && t < Date.parse(x.validUntil)) : [];
-  if (matches.length !== 1) return review('No existe un precio Bsale vigente y único para la variante');
+    x && x.site === rx.site && x.variant === variant) : [];
+  // No permitir que una fila incompleta o duplicada enmascare una variante.
+  if (matches.length !== 1) return review('No existe un precio ASTOR único para la variante');
   const item = matches[0];
-  return {status:'quoted', variantId:item.variantId, priceListId:item.priceListId, variant,
-    amountCLP:item.price, taxIncluded:true, shippingIncluded:false, validUntil:item.validUntil,
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+  if (item.source !== 'astor_catalog' || item.currency !== 'CLP' ||
+      typeof item.sku !== 'string' || !item.sku.trim() ||
+      typeof item.catalogVersion !== 'string' || !item.catalogVersion.trim() ||
+      typeof item.sourceDate !== 'string' || !isoDate.test(item.sourceDate) ||
+      !Number.isFinite(Date.parse(item.sourceDate)) || Date.parse(item.sourceDate) > t ||
+      new Date(item.sourceDate).toISOString().slice(0,10) !== item.sourceDate ||
+      !Number.isSafeInteger(item.price) || item.price <= 0)
+    return review('Precio o identidad de catálogo ASTOR no válidos');
+  const base = {sku:item.sku, catalogVersion:item.catalogVersion, variant,
+    amountCLP:item.price, sourceDate:item.sourceDate, shippingIncluded:false,
     technicalReviewRequired:true, paymentAuthorized:false};
+  if (item.priceStatus === 'reference' && item.published === false)
+    return {...base,status:'reference',taxTreatment:'unverified',taxIncluded:null,
+      validUntil:null,commercialReviewRequired:true,customerReady:false};
+  // Una referencia importada jamás se convierte en una oferta al público
+  // por el mero hecho de tener un precio. La aprobación proviene del servidor.
+  if (item.priceStatus !== 'approved' || item.published !== true ||
+      !['included','exempt'].includes(item.taxTreatment) ||
+      !Number.isFinite(Date.parse(item.approvedAt)) || Date.parse(item.approvedAt) > t ||
+      Date.parse(item.approvedAt) < Date.parse(item.sourceDate) ||
+      !Number.isFinite(Date.parse(item.validUntil)) || t >= Date.parse(item.validUntil))
+    return review('Precio ASTOR pendiente de aprobación comercial, vigencia o impuestos');
+  return {...base,status:'quoted',taxTreatment:item.taxTreatment,
+    taxIncluded:item.taxTreatment === 'included',validUntil:item.validUntil,
+    commercialReviewRequired:false,customerReady:true};
 }
 module.exports = { HEEL_BANDS, quotePrescription };
