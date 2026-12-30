@@ -16,9 +16,10 @@
   <link rel="stylesheet" href="reception.lab.css">
   <link rel="stylesheet" href="cloud.sync.css">
   <link rel="stylesheet" href="funnel.css">
+  <link rel="stylesheet" href="patient-guide.css?v=20261230d">
 </head>
 
-<body>
+<body class="patient-mode">
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand-block">
@@ -70,6 +71,7 @@
         <button class="nav-item" data-section="orden" type="button">
           <span class="icon">9</span><span>Pago y orden</span>
         </button>
+        <button class="nav-item pg-hidden-nav" data-section="patient-review" type="button" hidden>Resumen del paciente</button>
         <button class="nav-item" data-section="revision" type="button">
           <span class="icon">✓</span><span>Revisión final</span>
         </button>
@@ -87,6 +89,17 @@
     </aside>
 
     <main class="main-panel">
+      <header id="patientShellHeader" class="pg-shell-header">
+        <button class="pg-brand" type="button" id="pgHome"><img src="icon.svg" alt=""><span><strong>ASTOR</strong><small>Remote Clinic</small></span></button>
+        <button class="pg-text-button" id="pgModeSwitch" type="button">Panel del equipo <span aria-hidden="true">↗</span></button>
+      </header>
+      <section id="patientProgress" class="pg-progress" hidden aria-label="Paso de atención">
+        <div class="pg-progress-line"><span id="pgStepLabel">Paso 1</span><span id="pgPercent"></span></div>
+        <div class="pg-progress-track" role="progressbar" id="pgProgressBar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="pgProgressFill"></div></div>
+        <div class="pg-heading"><div><h2 id="pgTitle" tabindex="-1"></h2><p id="pgDescription"></p></div><button type="button" id="pgSpeak" class="pg-secondary" aria-label="Escuchar instrucciones">🔊 <span>Escuchar</span></button></div>
+        <p id="pgNotice" class="pg-notice" role="status" hidden></p>
+      </section>
+
       <header class="topbar">
         <div>
           <p class="eyebrow">ASTOR ECOSYSTEM · REMOTE CLINIC</p>
@@ -108,68 +121,32 @@
         <div id="funnelRows" class="funnel-list"></div>
       </section>
       <section id="inicio" class="view active-view">
-        <div class="pro-hero">
-          <div>
-            <p class="eyebrow">Atención remota guiada</p>
-            <h3>No vendemos plantillas. Diseñamos una órtesis plantar personalizada para cada pie.</h3>
-            <p>
-              Solicita tus órtesis plantares desde casa, con orden médica o mediante evaluación funcional remota.
-              Un profesional de ASTOR revisará si tu caso es apto para atención a distancia antes de cotizar y fabricar.
-            </p>
-            <div class="pro-actions">
-              <button class="primary-btn" type="button" id="startRemoteBtn" data-care-path="prescription">
-                Tengo una orden médica
-              </button>
-              <button class="ghost-btn" type="button" data-care-path="remote-eval">
-                No tengo orden médica
-              </button>
-              <button class="ghost-btn" type="button" data-goto="imagenes">
-                Ver guía de fotografías
-              </button>
-            </div>
+        <div class="patient-hero">
+          <div class="patient-hero-copy">
+            <p class="patient-kicker">BIOMECÁNICA · ÓRTESIS A MEDIDA</p>
+            <h3>Tu evaluación del pie, desde casa.</h3>
+            <p>Te acompañamos paso a paso para reunir las fotografías y medidas que necesita nuestro equipo. Revisamos tu caso antes de fabricar tus órtesis personalizadas.</p>
+            <button class="pg-hero-start" id="pgChoosePath" type="button">Elegir cómo comenzar <span aria-hidden="true">↓</span></button>
+            <div class="patient-promise"><span>✓ Guía sencilla</span><span>✓ Revisión profesional</span><span>✓ Envío a domicilio</span></div>
           </div>
-          <div class="pro-scan">
-            <strong>100%</strong>
-            <span>personalizada</span>
-          </div>
+          <div class="patient-hero-art" role="img" aria-label="Fotografía de referencia de un pie con iluminación tecnológica de escaneo"></div>
         </div>
-
-        <div class="remote-pathways">
-          <article><h4>Ya tengo una orden médica</h4><p>Adjunta la receta, completa tus datos y sigue la guía de fotos y medidas. Revisaremos la indicación, cotizaremos y coordinaremos la confección y envío.</p></article>
-          <article><h4>Necesito una evaluación a distancia</h4><p>Completa tus antecedentes, toma cinco vistas de cada pie y registra tu marcha. El profesional revisará las imágenes, las medidas y los estudios que aportes, y decidirá si se puede atender a distancia o es necesaria una evaluación presencial.</p></article>
-        </div>
-        <div class="pro-kpi-grid">
-          <article><span>1</span><p>evaluación clínica</p></article>
-          <article><span>10</span><p>vistas de los pies</p></article>
-          <article><span>1</span><p>video de marcha</p></article>
-          <article><span>ASTOR</span><p>revisión profesional</p></article>
-        </div>
-
-        <div class="pro-module-grid">
-          <article>
-            <h4>1. Completa tus antecedentes</h4>
-            <p>Datos personales, motivo de consulta, antecedentes de salud, peso, estatura y actividad.</p>
+        <div class="patient-choice-title"><h3>¿Cómo quieres comenzar?</h3><p>Selecciona una opción. Te mostraremos qué hacer en cada paso.</p></div>
+        <div class="patient-pathways">
+          <article class="patient-path">
+            <div class="patient-path-icon" aria-hidden="true">✚</div>
+            <div><h4>Tengo una orden médica</h4><p>Ya te indicaron plantillas ortopédicas. Sube tu receta y completa las fotografías y medidas.</p></div>
+            <button type="button" class="pg-primary" id="startRemoteBtn" data-care-path="prescription">Comenzar con mi orden <span aria-hidden="true">→</span></button>
           </article>
-          <article>
-            <h4>2. Sigue la guía de captura</h4>
-            <p>La aplicación indica cómo tomar las fotografías y el video para que el material sea útil.</p>
-          </article>
-          <article>
-            <h4>3. Revisión profesional</h4>
-            <p>El caso no pasa a fabricación hasta que un profesional de ASTOR revise la información.</p>
-          </article>
-          <article>
-            <h4>4. Fabricación y despacho</h4>
-            <p>La órtesis se fabrica de manera personalizada y se despacha con seguimiento.</p>
+          <article class="patient-path">
+            <div class="patient-path-icon" aria-hidden="true">◎</div>
+            <div><h4>No tengo orden médica</h4><p>Cuéntanos qué te pasa y registra ambos pies. El equipo ASTOR evaluará si tu atención puede hacerse a distancia.</p></div>
+            <button type="button" class="pg-primary" data-care-path="remote-eval">Comenzar mi evaluación <span aria-hidden="true">→</span></button>
           </article>
         </div>
-
-        <div class="history-panel">
-          <h3>Antes de comenzar</h3>
-          <p>
-            Ten a mano tu orden médica (si tienes), un teléfono con cámara, una regla o una hoja A4,
-            tu calzado habitual y un lugar seguro para grabar la marcha. Los estudios previos son opcionales. No compartas claves ni códigos de acceso de portales médicos.
-          </p>
+        <div class="patient-prep">
+          <div><h3>Antes de empezar</h3><p>Ten preparado tu teléfono, una regla, buena luz y, si puedes, una persona que te ayude.</p></div>
+          <div class="patient-prep-tip"><strong>¿No sabes sacar la foto?</strong><p>Verás un ejemplo de cada posición. Puedes revisar la foto y repetirla si no queda clara.</p></div>
         </div>
       </section>
 
@@ -850,7 +827,7 @@
                 <select id="calibrationPreset">
                   <option value="10">Regla de 10 cm</option>
                   <option value="20">Regla de 20 cm</option>
-                  <option value="8.56">Tarjeta bancaria 8,56 cm</option>
+                  <option value="8.56">Tarjeta sin datos personales 8,56 cm</option>
                   <option value="21">Hoja A4 lado corto 21 cm</option>
                   <option value="custom">Personalizada</option>
                 </select>
@@ -1031,6 +1008,16 @@
           </div>
         </div>
       </section>
+      <section id="patient-review" class="view pg-review">
+        <h3>Tu resumen de antecedentes</h3>
+        <p>Revisa lo que has reunido. Nuestro profesional debe confirmar la calidad de las imágenes y las medidas antes de cotizar y fabricar.</p>
+        <div id="pgReviewCards" class="pg-review-cards"></div>
+        <div id="pgReviewMissing" class="pg-notice"></div>
+        <p class="pg-demo-warning">Piloto de interfaz: el envío clínico, el pago y la fabricación real aún no están habilitados en este entorno.</p>
+      </section>
+      <footer id="patientFooter" class="pg-footer" hidden>
+        <div class="pg-footer-inner"><button type="button" id="pgBack" class="pg-secondary"><span aria-hidden="true">←</span> Atrás</button><button type="button" id="pgNext" class="pg-primary">Continuar <span aria-hidden="true">→</span></button></div>
+      </footer>
     </main>
   </div>
 
@@ -1064,6 +1051,7 @@
   <script src="cloud.panel.js?v=20261230c"></script>
   <script src="auth.ui.js?v=20261230c"></script>
   <script src="funnel.ui.js?v=20261230c"></script>
+  <script src="patient-guide.js?v=20261230d"></script>
 </body>
 </html>
 

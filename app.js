@@ -1201,7 +1201,22 @@ function bindPhotoMeasure() {
   els.applyPhotoMeasures?.addEventListener('click', applyPhotoMeasuresToRecord);
   window.addEventListener('resize', () => {
     if (!photoMeasure.image) return;
+    const canvas = els.photoMeasureCanvas;
+    const prior = imageDrawBox(canvas,photoMeasure.image);
+    const ratio = window.devicePixelRatio || 1, rect = canvas.getBoundingClientRect();
+    const width=Math.max(800,Math.round(rect.width*ratio)),height=Math.max(520,Math.round(rect.height*ratio));
+    if(width===canvas.width&&height===canvas.height)return;
     resizePhotoCanvas();
+    const next=imageDrawBox(canvas,photoMeasure.image);
+    if(prior.scale>0&&next.scale>0){
+      // Transform markers in image coordinates, preserving scale across phone rotation.
+      for(const key of ['calibration','length','width']){
+        photoMeasure.points[key]=photoMeasure.points[key].map(p=>({x:next.x+(p.x-prior.x)/prior.scale*next.scale,y:next.y+(p.y-prior.y)/prior.scale*next.scale}));
+      }
+    }else{
+      photoMeasure.points={calibration:[],length:[],width:[]};setPhotoMeasureMode('calibration');
+    }
+    updatePhotoScaleAndResults();
     renderPhotoMeasure();
   });
 }
