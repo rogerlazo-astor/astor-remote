@@ -22,3 +22,14 @@ test('busca por sede, texto con o sin tilde y SKU',()=>{
  assert.deepEqual(filterCatalog(fixture,'iquique','y'),[fixture[2]]);
  assert.deepEqual(filterCatalog(fixture,'arica','realce'),[]);
 });
+const {prepareReferencePayload}=require('../gestion.rules.js');
+test('cotizador usa campos mínimos de indicación explícita y descarta identidad',()=>{
+ const p=prepareReferencePayload({site:'arica',kind:'traditional',side:'both',confirmed:true,fullName:'SYNTHETIC'});
+ assert.equal(p.quantity,2);assert(!('fullName' in p));assert.equal(p.documentType,'prescription');
+ assert.equal(p.conflict,false);assert(!('heightMm' in p));
+});
+test('cotizador no consulta sin confirmación y no convierte realce bilateral o fraccionario',()=>{
+ const f={site:'iquique',kind:'heel_lift_only',side:'left',height:'15',confirmed:true};
+ assert.equal(prepareReferencePayload(f).heightMm,15);assert.equal(prepareReferencePayload(f).heightRole,'prescribed_heel_lift');
+ for(const o of [{confirmed:false},{side:'both'},{height:'15.5'},{height:'0'},{height:'101'},{height:'1e1'},{height:''}])assert.throws(()=>prepareReferencePayload({...f,...o}));
+});

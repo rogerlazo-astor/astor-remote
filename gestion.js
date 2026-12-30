@@ -2,13 +2,13 @@
 "use strict";
 const $=id=>document.getElementById(id),cfg=window.ASTOR_CLOUD_CONFIG;
 const login=$("signin"), form=$("leadForm"), dashboard=$("dashboard"), status=$("status");
-const {stageChoices,latestCatalog,filterCatalog}=window.ASTOR_GESTION;
+const {stageChoices,latestCatalog,filterCatalog,prepareReferencePayload}=window.ASTOR_GESTION;
 const fmt=n=>new Intl.NumberFormat("es-CL",{style:"currency",currency:"CLP",maximumFractionDigits:0}).format(n||0);
 const modeLabels={unknown:"Por definir",prescription:"Con orden médica","remote-eval":"Sin orden médica"};
 const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Santiago"}).format(new Date());
-let token=null,expires=0,rows=[],active=null,timer=null,epoch=0,catalogRows=[];
+let token=null,expires=0,rows=[],active=null,timer=null,epoch=0,catalogRows=[],rxGeneration=0;
 function message(s,error=false){status.textContent=s;status.classList.toggle("error",error);}
-function clearSession(s="Sesión cerrada."){epoch++;token=null;expires=0;rows=[];active=null;catalogRows=[];clearTimeout(timer);form.reset();$("catalogRows").replaceChildren();$("catalogCount").textContent="";$("catalogBody").hidden=true;$("catalogSearch").value="";$("catalogSite").value="";$("rows").replaceChildren();["total","due","paid"].forEach(x=>$(x).textContent="0");$("revenue").textContent="$0";dashboard.hidden=true;$("login").hidden=false;$("logout").hidden=true;login.reset();message(s);}
+function clearSession(s="Sesión cerrada."){epoch++;token=null;expires=0;rows=[];active=null;catalogRows=[];rxGeneration++;clearTimeout(timer);form.reset();$("rxForm").reset();clearRx();$("catalogRows").replaceChildren();$("catalogCount").textContent="";$("catalogBody").hidden=true;$("catalogSearch").value="";$("catalogSite").value="";$("rows").replaceChildren();["total","due","paid"].forEach(x=>$(x).textContent="0");$("revenue").textContent="$0";dashboard.hidden=true;$("login").hidden=false;$("logout").hidden=true;login.reset();message(s);}
 function touch(){if(!token)return;clearTimeout(timer);timer=setTimeout(()=>clearSession("Sesión cerrada por inactividad. Ingresa nuevamente."),15*60*1000);}
 document.addEventListener("pointerdown",touch);document.addEventListener("keydown",touch);
 async function request(path,{method="GET",body,auth=true,prefer}={}){
@@ -75,6 +75,35 @@ form.addEventListener("submit",async e=>{
  try{const path="/rest/v1/astor_remote_leads"+(active?"?id=eq."+encodeURIComponent(active.id)+"&version=eq."+encodeURIComponent(active.version):"");const saved=await request(path,{method:active?"PATCH":"POST",body,prefer:"return=representation"});if(!Array.isArray(saved)||!saved.length){message("La consulta cambió en otro dispositivo. Actualiza antes de volver a editar.",true);await load();return;}edit(null);await load();message("Consulta guardada correctamente.");}catch(err){message(err.message,true);}finally{b.disabled=false;}
 });
 
+// Internal server-side prescription lookup. No patient identifiers, uploads or writes.
+const rxForm=$("rxForm"),rxResult=$("rxResult");
+function clearRx(){
+ rxGeneration++;rxResult.hidden=true;rxResult.replaceChildren();rxResult.classList.remove("review");
+ const lift=$("rxKind").value==="heel_lift_only";$("rxHeightLabel").hidden=!lift;$("rxHeight").disabled=!lift;$("rxHeight").required=lift;
+ if(!lift)$("rxHeight").value="";
+}
+function rxChanged(e){if(e.target.id!=="rxConfirmed")$("rxConfirmed").checked=false;clearRx();}
+rxForm.addEventListener("input",rxChanged);
+rxForm.addEventListener("change",rxChanged);
+rxForm.addEventListener("reset",()=>queueMicrotask(clearRx));
+function showReference(result){
+ rxResult.replaceChildren();rxResult.hidden=false;
+ if(result?.status==="reference"&&Number.isSafeInteger(result.amountCLP)&&result.amountCLP>0&&result.customerReady===false&&result.paymentAuthorized===false){
+  rxResult.classList.remove("review");rxResult.append(el("h3",result.productName||"Referencia encontrada"),el("strong",fmt(result.amountCLP)),el("p","SKU "+result.sku+" · "+result.catalogVersion),el("small","Precio de referencia del "+result.sourceDate+" · No incluye despacho en esta consulta. Impuestos y vigencia por confirmar."));
+ }else{
+  rxResult.classList.add("review");rxResult.append(el("h3","Requiere revisión"),el("p",result?.status==="review"&&typeof result.reason==="string"?result.reason:"No hay una referencia válida disponible."));
+ }
+}
+rxForm.addEventListener("submit",async e=>{
+ e.preventDefault();if(!token)return;clearRx();
+ const version=epoch,generation=rxGeneration,button=$("rxCalculate");button.disabled=true;
+ try{
+  const v=prepareReferencePayload({site:$("rxSite").value,kind:$("rxKind").value,side:$("rxSide").value,height:$("rxHeight").value,confirmed:$("rxConfirmed").checked});
+  const result=await request("/rest/v1/rpc/astor_prescription_reference",{method:"POST",body:{p_rx:v}});
+  if(token&&epoch===version&&rxGeneration===generation)showReference(result);
+ }catch(error){if(token&&epoch===version&&rxGeneration===generation)showReference({status:"review",reason:error.message});}
+ finally{button.disabled=false;}
+});
 // Reference lookup: values originate only from the authenticated ASTOR table.
 // No client-side price is authoritative, and never copy a reference into a final quote automatically.
 function renderCatalog(){

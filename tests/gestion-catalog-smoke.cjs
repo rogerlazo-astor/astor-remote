@@ -16,11 +16,15 @@ const prices=[{catalog_version:'TEST',sku:'SKU-1',name:'TRADICIONAL DE PRUEBA',s
   await page.route('**/*',async route=>{
    const req=route.request(),u=new URL(req.url());
    if(u.origin===url)return route.continue();
-   apiCalls.push({path:u.pathname,method:req.method()});let body;
+   apiCalls.push({path:u.pathname,method:req.method(), ...(u.pathname.endsWith('/astor_prescription_reference')?{body:req.postDataJSON()}: {})});let body;
    if(u.pathname==='/auth/v1/token')body={access_token:'TEST',expires_in:3600,user:{id:'fake'}};
    else if(u.pathname==='/rest/v1/astor_profiles')body=[{role:'admin'}];
    else if(u.pathname==='/rest/v1/astor_remote_leads')body=fixtures;
    else if(u.pathname==='/rest/v1/astor_catalog_reference')body=prices;
+   else if(u.pathname==='/rest/v1/rpc/astor_prescription_reference'){
+    const rx=req.postDataJSON().p_rx;
+    body=rx.kind==='traditional'?{status:'reference',sku:'SKU-1',productName:'TRADICIONAL DE PRUEBA',amountCLP:12345,catalogVersion:'TEST',sourceDate:'2026-12-30',customerReady:false,paymentAuthorized:false}:{status:'review',reason:'Indicación ambigua'};
+   }
    else if(u.pathname==='/auth/v1/logout')body={};
    else return route.abort();
    return route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':url},contentType:'application/json',body:JSON.stringify(body)});
@@ -40,9 +44,24 @@ const prices=[{catalog_version:'TEST',sku:'SKU-1',name:'TRADICIONAL DE PRUEBA',s
   await page.locator('#catalogSearch').fill('SKU-2');assert.equal(await page.locator('.catalog-row').count(),1);
   assert(await page.getByText('REALCE DE PRUEBA',{exact:true}).isVisible());
   assert.equal(await page.locator('[name=quote_amount]').inputValue(),'');
+  const result=page.locator('#rxResult');
+  await page.locator('#rxSite').selectOption('arica');
+  await page.locator('#rxKind').selectOption('traditional');
+  await page.locator('#rxSide').selectOption('both');
+  await page.locator('#rxCalculate').click();
+  await result.getByText('Revisa y confirma la indicación antes de consultar.').waitFor();
+  assert(!apiCalls.some(x=>x.path.endsWith('/astor_prescription_reference')));
+  await page.locator('#rxConfirmed').check();
+  await page.locator('#rxCalculate').click();
+  await result.getByText('TRADICIONAL DE PRUEBA',{exact:true}).waitFor();
+  assert.equal(apiCalls.filter(x=>x.path.endsWith('/astor_prescription_reference')).length,1);
+  assert.deepEqual(apiCalls.find(x=>x.path.endsWith('/astor_prescription_reference')).body,{p_rx:{documentType:'prescription',readable:true,explicit:true,conflict:false,unmappedInstructions:false,site:'arica',kind:'traditional',side:'both',quantity:2}});
+  await page.locator('#rxKind').selectOption('generic_insole');assert.equal(await result.isVisible(),false);assert.equal(await page.locator('#rxConfirmed').isChecked(),false);
+  await page.locator('#rxConfirmed').check();await page.locator('#rxCalculate').click();await result.getByText('Indicación ambigua').waitFor();
+  assert.equal(await page.locator('[name=quote_amount]').inputValue(),'');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile horizontal overflow');
-  await page.locator('#logout').click();assert.equal(await page.locator('#dashboard').isVisible(),false);assert.equal(await page.locator('.catalog-row').count(),0);
+  await page.locator('#logout').click();assert.equal(await page.locator('#dashboard').isVisible(),false);assert.equal(await page.locator('.catalog-row').count(),0);assert.equal(await result.isVisible(),false);assert.equal(await result.textContent(),'');
   assert(!apiCalls.some(x=>x.path==='/rest/v1/astor_remote_leads'&&x.method!=='GET'));assert.deepEqual(errors,[]);
-  console.log('PASS: UI route, staff reference search, no automatic quote, mobile viewport, logout isolation');
+  console.log('PASS: UI route, staff reference search and server lookup, no automatic quote, mobile viewport, logout isolation');
  }finally{await browser.close();srv.close();}
 })().catch(e=>{console.error(e);srv.close();process.exitCode=1});

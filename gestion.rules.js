@@ -28,5 +28,17 @@
   const q=normalize(query).trim();
   return rows.filter(r=>(!site||r.site===site)&&normalize([r.name,r.sku,r.variant].join(' ')).includes(q));
  }
- return {stages,stageChoices,latestCatalog,filterCatalog};
+ function prepareReferencePayload(input){
+  if(!input||input.confirmed!==true)throw Error('Revisa y confirma la indicación antes de consultar.');
+  if(!['arica','iquique','national'].includes(input.site)||!['traditional','heel_lift_only','generic_insole','complete_plus_lift','custom_correction'].includes(input.kind)||!['left','right','both'].includes(input.side))throw Error('Completa sede, indicación y lado.');
+  const payload={documentType:'prescription',readable:true,explicit:true,conflict:false,unmappedInstructions:false,site:input.site,kind:input.kind,side:input.side,quantity:input.side==='both'?2:1};
+  if(input.kind==='heel_lift_only'){
+   if(input.side==='both')throw Error('El realce independiente requiere confirmar un solo lado.');
+   if(typeof input.height!=='string'||!/^\d+$/.test(input.height)||Number(input.height)<1||Number(input.height)>100)throw Error('Ingresa la altura explícita del realce en milímetros enteros.');
+   payload.heightRole='prescribed_heel_lift';payload.heightMm=Number(input.height);
+  }
+  return payload;
+ }
+ return {stages,stageChoices,latestCatalog,filterCatalog,prepareReferencePayload};
+
 });
