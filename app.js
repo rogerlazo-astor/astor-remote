@@ -83,6 +83,7 @@ const els = {
 };
 
 function openDb() {
+  if(window.ASTOR_DEMO_ONLY)return Promise.resolve({demo:true});
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
@@ -96,6 +97,7 @@ function tx(mode = 'readonly') {
 }
 
 function getAllRecords() {
+  if(window.ASTOR_DEMO_ONLY)return Promise.resolve([]);
   return new Promise((resolve, reject) => {
     const request = tx().getAll();
     request.onsuccess = () => resolve(request.result);
@@ -104,6 +106,7 @@ function getAllRecords() {
 }
 
 function saveRecord(record) {
+  if(window.ASTOR_DEMO_ONLY)return Promise.resolve(record);
   return new Promise((resolve, reject) => {
     const transaction = state.db.transaction(STORE, 'readwrite');
     transaction.objectStore(STORE).put(record);
@@ -117,12 +120,14 @@ function createRecord() {
   const now = new Date(),id=crypto.randomUUID();
   return {
     id,
-    code: `PO-${now.getFullYear()}-${id.slice(0,8).toUpperCase()}`,
+    demo: window.ASTOR_DEMO_ONLY===true,
+    code: `${window.ASTOR_DEMO_ONLY?"DEMO":"PO"}-${now.getFullYear()}-${id.slice(0,8).toUpperCase()}`,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
     fields: {
       paymentStatus: 'Pendiente',
-      orderStatus: 'Ingreso'
+      orderStatus: 'Ingreso',
+      carePath: ''
     },
     checks: {},
     files: {}
@@ -261,6 +266,16 @@ function bindForm() {
         const approved=document.querySelector('[name="fabricationProposalApproved"]');if(approved)approved.checked=false;
       }
       if(name==='clinicalDisposition'&&value==='Derivar presencial')record.fields.orderStatus='Derivar presencial';
+      if(name==='carePath'&&prior!==value){
+        record.checks.remoteAssessmentConfirmed=false;record.fields.clinicalDisposition='';
+        document.querySelector('[name="remoteAssessmentConfirmed"]').checked=false;
+        document.querySelector('[name="clinicalDisposition"]').value='';
+        if(record.fields.paymentStatus==='Validado'){
+          record.fields.paymentStatus='Pendiente';record.checks.paymentConfirmed=false;
+          document.querySelector('[name="paymentStatus"]').value='Pendiente';
+          document.querySelector('[name="paymentConfirmed"]').checked=false;
+        }
+      }
       if(name==='carrier'){const display=document.querySelector('[name="dispatchCarrierDisplay"]');if(display)display.value=value;}
       updateHeader(record);renderSummary();scheduleSave();
     });
@@ -276,7 +291,7 @@ function loadActiveIntoUi() {
       return;
     }
     if (input.type === 'checkbox') input.checked = Boolean(record.checks[input.name]);
-    else input.value = input.name==='dispatchCarrierDisplay' ? (record.fields.carrier||'') : (record.fields[input.name] || '');
+    else input.value = input.name==='dispatchCarrierDisplay' ? (record.fields.carrier||'') : input.name==='carePath'?ASTOR_FLOW.pathway(record):(record.fields[input.name] || '');
 
   });
 
@@ -312,7 +327,10 @@ function renderSummary() {
     'qcGaitReady'
   ];
   const completedQuality = qualityChecks.filter(key => record.checks[key]).length;
-  document.querySelector('#summaryPrescription').textContent = record.files.prescription ? 'Cargada' : 'Pendiente';
+  const carePath=ASTOR_FLOW.pathway(record);
+  document.querySelector('#summaryPrescription').textContent = record.files.prescription ? 'Cargada' : carePath==='remote-eval'?'Sin orden · evaluación':'Pendiente';
+  document.querySelector('#prescriptionRequirement').textContent=carePath==='remote-eval'?'Opcional en evaluación funcional sin orden previa.':'Adjunta una fotografía o PDF legible de la indicación médica.';
+  document.querySelector('#remoteAssessmentBox').hidden=carePath!=='remote-eval';
   document.querySelector('#summaryPhotos').textContent = `${photoCount} / ${footViews.length}`;
   if (els.summaryMeasure) els.summaryMeasure.textContent = hasMeasure ? 'Con datos' : 'Pendiente';
   document.querySelector('#summaryVideo').textContent = record.files.gaitVideo ? 'Cargado' : 'Pendiente';
@@ -343,11 +361,12 @@ function buildFootCards() {
 }
 
 async function handleFile(key, file) {
+  if(window.ASTOR_DEMO_ONLY)return;
   const record = activeRecord();
   if (!record || !file) return;
   if(ASTOR_FLOW.released(record)){alert('La orden fue liberada; solicita revisión antes de cambiar archivos.');return;}
   if(file.size<=0||file.size>50*1024*1024){alert('Archivo vacío o superior a 50 MB.');return;}
-  const allowed=key==='gaitVideo'?/^video\//:key==='prescription'||key==='paymentProof'?/^(image\/|application\/pdf$)/:/^image\//;
+  const allowed=key==='gaitVideo'?/^video\//:['prescription','paymentProof','imagingReport','imagingImage'].includes(key)?/^(image\/|application\/pdf$)/:/^image\//;
   if(!allowed.test(file.type)){alert('Tipo de archivo no permitido para este campo.');return;}
   if(key==='paymentProof'){record.fields.paymentStatus='Comprobante recibido';record.checks.paymentConfirmed=false;}
   else {record.checks.fabricationProposalApproved=false;const approved=document.querySelector('[name="fabricationProposalApproved"]');if(approved)approved.checked=false;}
@@ -409,6 +428,9 @@ function cleanupObjectUrl(container) {
 
 function bindFiles() {
   els.prescriptionInput.addEventListener('change', event => handleFile('prescription', event.target.files[0]));
+  for(const [key,id] of [['imagingReport','imagingReportInput'],['imagingImage','imagingImageInput']]){
+    document.getElementById(id)?.addEventListener('change',event=>handleFile(key,event.target.files[0]));
+  }
   els.gaitVideoInput.addEventListener('change', event => handleFile('gaitVideo', event.target.files[0]));
   els.paymentProofInput.addEventListener('change', event => handleFile('paymentProof', event.target.files[0]));
 }
@@ -768,6 +790,7 @@ ${f.internalNotes ? `<h2>Notas internas</h2><div class="note">${esc(f.internalNo
 }
 
 async function importDatabase() {
+  if(window.ASTOR_DEMO_ONLY)return;
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.json,application/json';
@@ -869,6 +892,7 @@ async function createDemoRecord() {
     },
     files: {},
     fields: {
+      carePath: 'remote-eval',
       fullName: 'CASO FICTICIO ASTOR',
       documentId: 'DEMO',
       phone: 'DEMO',
@@ -1155,7 +1179,7 @@ function applyPhotoMeasuresToRecord() {
 }
 
 function bindPhotoMeasure() {
-  els.photoMeasureInput?.addEventListener('change', event => loadPhotoMeasure(event.target.files[0]));
+  els.photoMeasureInput?.addEventListener('change', event => {if(!window.ASTOR_DEMO_ONLY)loadPhotoMeasure(event.target.files[0]);});
   els.photoMeasureCanvas?.addEventListener('click', addPhotoPoint);
   els.calibrationPreset?.addEventListener('change', () => {
     if (els.calibrationPreset.value !== 'custom') {
@@ -1183,6 +1207,7 @@ function bindPhotoMeasure() {
 }
 
 async function openSoleCamera() {
+  if(window.ASTOR_DEMO_ONLY)return;
   if (!navigator.mediaDevices?.getUserMedia) {
     setSoleCameraStatus('Camara no disponible en este navegador');
     return;
@@ -1332,6 +1357,17 @@ async function init() {
   bindProEnhancements();
 
   document.querySelector('#newRecordBtn').addEventListener('click', newClinicalRecord);
+  for(const button of document.querySelectorAll('[data-care-path]')){
+    button.addEventListener('click',async()=>{
+      button.disabled=true;
+      try{
+        const r=await newClinicalRecord();r.fields.carePath=button.dataset.carePath;
+        if(window.ASTOR_DEMO_ONLY){r.demo=true;r.fields.fullName='CASO FICTICIO ASTOR';r.fields.phone='DEMO';r.fields.city='Ciudad ficticia';}
+        await persistRecordLocal(r);loadActiveIntoUi();
+        document.querySelector('.nav-item[data-section="ficha"]').click();
+      }finally{button.disabled=false;}
+    });
+  }
 
   document.querySelector('#copyLeftToRight').addEventListener('click', () => {
     const record = activeRecord();
@@ -1352,7 +1388,7 @@ async function init() {
   document.querySelector('#demoRecordBtn')?.addEventListener('click', createDemoRecord);
   els.search.addEventListener('input', renderPatients);
 
-  if ('serviceWorker' in navigator) {
+  if (!window.ASTOR_DEMO_ONLY && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('service-worker.js').catch(() => {});
   }
 

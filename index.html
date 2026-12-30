@@ -30,8 +30,8 @@
       </div>
 
       <nav class="nav-list" aria-label="Secciones">
-        <button class="nav-item active" data-section="embudo" type="button"><span class="icon">↗</span><span>Embudo comercial</span></button>
-        <button class="nav-item" data-section="inicio" type="button">
+        <button class="nav-item" data-section="embudo" type="button"><span class="icon">↗</span><span>Embudo comercial</span></button>
+        <button class="nav-item active" data-section="inicio" type="button">
           <span class="icon">A</span><span>Inicio</span>
         </button>
         <button class="nav-item" data-section="pacientes" type="button">
@@ -100,25 +100,28 @@
 
       <!-- INICIO COMERCIAL -->
       <div class="pilot-warning" role="status">Entorno de validación interna: usa únicamente datos ficticios. No es un portal clínico habilitado para pacientes.</div>
-      <section id="embudo" class="view active-view">
+      <section id="embudo" class="view">
         <div class="funnel-hero"><div><h3>Embudo comercial ASTOR Remote</h3><p>Prioriza contactos pendientes, seguimiento, cotizaciones, pagos conciliados y órdenes autorizadas.</p><p><a href="remote.html" target="_blank" rel="noopener">Ver página pública de consultas</a></p></div><button id="funnelNew" class="primary-btn" type="button">Registrar consulta</button></div>
         <div class="funnel-stats"><article><strong id="funnelTotal">0</strong><span>Contactos registrados</span></article><article><strong id="funnelPaid">0</strong><span>Pagos conciliados</span></article><article><strong id="funnelRevenue">$0</strong><span>Pagos registrados</span></article><article><strong id="funnelConversion">—</strong><span>Conversión a pago</span></article></div>
         <p class="workflow-info">Indicadores de la base local, no de Bsale ni del banco. Los casos DEMO no se contabilizan. No ingreses datos reales durante el piloto.</p>
         <div class="funnel-controls"><input id="funnelSearch" type="search" placeholder="Buscar caso, ciudad u origen" aria-label="Buscar consulta"><select id="funnelFilter" aria-label="Filtrar consultas"><option>Todos</option><option>Seguimiento pendiente</option><option>Sin contacto</option><option>Antecedentes</option><option>Revisión profesional</option><option>Derivar presencial</option><option>Cotización / pago</option><option>Pago confirmado</option><option>Fabricación</option><option>Despachada</option><option>Entregada</option><option>No concretado</option></select><span id="funnelCount" aria-live="polite">0 casos</span></div>
         <div id="funnelRows" class="funnel-list"></div>
       </section>
-      <section id="inicio" class="view">
+      <section id="inicio" class="view active-view">
         <div class="pro-hero">
           <div>
             <p class="eyebrow">Atención remota guiada</p>
             <h3>No vendemos plantillas. Diseñamos una órtesis plantar personalizada para cada pie.</h3>
             <p>
-              Completa una evaluación clínica remota, carga tu orden médica, fotografías y video.
-              Un profesional de ASTOR revisará el caso antes de autorizar la fabricación.
+              Solicita tus órtesis plantares desde casa, con orden médica o mediante evaluación funcional remota.
+              Un profesional de ASTOR revisará si tu caso es apto para atención a distancia antes de cotizar y fabricar.
             </p>
             <div class="pro-actions">
-              <button class="primary-btn" type="button" id="startRemoteBtn" data-goto="ficha">
-                Comenzar mi evaluación
+              <button class="primary-btn" type="button" id="startRemoteBtn" data-care-path="prescription">
+                Tengo una orden médica
+              </button>
+              <button class="ghost-btn" type="button" data-care-path="remote-eval">
+                No tengo orden médica
               </button>
               <button class="ghost-btn" type="button" data-goto="imagenes">
                 Ver guía de fotografías
@@ -131,6 +134,10 @@
           </div>
         </div>
 
+        <div class="remote-pathways">
+          <article><h4>Ya tengo una orden médica</h4><p>Adjunta la receta, completa tus datos y sigue la guía de fotos y medidas. Revisaremos la indicación, cotizaremos y coordinaremos la confección y envío.</p></article>
+          <article><h4>Necesito una evaluación a distancia</h4><p>Completa tus antecedentes, toma cinco vistas de cada pie y registra tu marcha. El profesional revisará las imágenes, las medidas y los estudios que aportes, y decidirá si se puede atender a distancia o es necesaria una evaluación presencial.</p></article>
+        </div>
         <div class="pro-kpi-grid">
           <article><span>1</span><p>evaluación clínica</p></article>
           <article><span>10</span><p>vistas de los pies</p></article>
@@ -160,8 +167,8 @@
         <div class="history-panel">
           <h3>Antes de comenzar</h3>
           <p>
-            Ten a mano tu receta médica, un teléfono con cámara, una regla o tarjeta bancaria,
-            el calzado que utilizas habitualmente y un espacio de al menos 6 metros para grabar la marcha.
+            Ten a mano tu orden médica (si tienes), un teléfono con cámara, una regla o una hoja A4,
+            tu calzado habitual y un lugar seguro para grabar la marcha. Los estudios previos son opcionales. No compartas claves ni códigos de acceso de portales médicos.
           </p>
         </div>
       </section>
@@ -329,6 +336,7 @@
         <form id="recordForm" class="form-grid">
           <fieldset>
             <legend>Identificación y contacto</legend>
+            <label>Modalidad de atención<select name="carePath" required><option value="">Seleccionar</option><option value="prescription">Tengo orden médica</option><option value="remote-eval">Evaluación funcional sin orden</option></select></label>
             <label>Nombre completo<input name="fullName" autocomplete="name" required></label>
             <label>RUT / DNI / Pasaporte<input name="documentId" autocomplete="off"></label>
             <label>Fecha de nacimiento<input name="birthDate" type="date"></label>
@@ -598,8 +606,8 @@
       <section id="imagenes" class="view">
         <div class="media-header">
           <div>
-            <h3>4. Receta y fotografías de los pies</h3>
-            <p>Receta médica y cinco vistas de cada pie.</p>
+            <h3>4. Orden médica, estudios y fotografías de los pies</h3>
+            <p>Adjunta la orden si corresponde, las cinco vistas de cada pie y los estudios disponibles.</p>
           </div>
           <span class="badge">Paso 4 de 9</span>
         </div>
@@ -615,13 +623,17 @@
           <article class="upload-card prescription-card">
             <div>
               <h4>Receta médica</h4>
-              <p>Fotografía o PDF legible de la indicación.</p>
+              <p id="prescriptionRequirement">Fotografía o PDF legible de la indicación, obligatorio en modalidad con orden médica.</p>
             </div>
             <input id="prescriptionInput" type="file" accept="image/*,.pdf" capture="environment">
             <div id="prescriptionPreview" class="preview-zone"></div>
           </article>
         </div>
 
+        <div class="upload-grid">
+          <article class="upload-card" data-file-key="imagingReport"><h4>Informe de radiografía u otro estudio (opcional)</h4><p>PDF o imagen del informe disponible. No se requiere clave de acceso.</p><input id="imagingReportInput" type="file" accept="image/*,.pdf"><div class="preview-zone">Sin archivo</div></article>
+          <article class="upload-card" data-file-key="imagingImage"><h4>Imagen del estudio (opcional)</h4><p>Archivo de imagen o PDF entregado por el centro. La revisión corresponde al profesional.</p><input id="imagingImageInput" type="file" accept="image/*,.pdf"><div class="preview-zone">Sin archivo</div></article>
+        </div>
         <div id="footPhotoGrid" class="foot-grid"></div>
       </section>
 
@@ -944,6 +956,8 @@
             </label>
             <label>Decisión profesional<select name="clinicalDisposition"><option value="">Pendiente de revisión</option><option>Apto remoto</option><option>Derivar presencial</option></select></label>
             <label>Profesional responsable<input name="clinicalReviewer"></label>
+            <div id="remoteAssessmentBox" hidden><label>Fundamento de evaluación funcional sin orden<textarea name="remoteAssessmentNotes" rows="4" placeholder="Hallazgos, límites de la evaluación, indicaciones y justificación de aptitud o derivación."></textarea></label>
+            <label><input name="remoteAssessmentConfirmed" type="checkbox"> El profesional revisó los antecedentes sin orden y documentó su decisión y alcance.</label></div>
             <label>Fecha de fabricación<input name="manufacturingDate" type="date"></label>
             <label>Fecha de despacho<input name="shippingDate" type="date"></label>
             <label>Enlace de seguimiento<input name="trackingUrl" type="url" placeholder="https://"></label>
@@ -953,6 +967,10 @@
             <div class="workflow-actions"><button id="markDispatchBtn" type="button" class="primary-btn">Registrar despacho</button><button id="markDeliveryBtn" type="button" class="ghost-btn">Confirmar entrega</button></div>
             <label>Revisión técnica<textarea name="technicalReviewNotes" rows="4"></textarea></label>
             <label>Notas internas<textarea name="internalNotes" rows="5"></textarea></label>
+            <fieldset class="wide"><legend>Documentos para entrega y solicitud de reembolso</legend><p>Emitir el documento tributario por el sistema autorizado de ASTOR; adjuntar orden médica si corresponde e informe o documento de entrega. La cobertura depende del plan y de los requisitos de la entidad financiadora; no se garantiza reembolso.</p>
+            <label>Entidad / cobertura indicada por el paciente<select name="reimbursementProvider"><option value="">No indicado</option><option>ISAPRE</option><option>FONASA</option><option>Seguro complementario</option><option>Particular</option><option>Otro</option></select></label>
+            <label>Folio del documento emitido (registro interno)<input name="invoiceReference"></label>
+            <label><input name="reimbursementDocsPrepared" type="checkbox"> Documentos de entrega revisados por el equipo.</label></fieldset>
             <div class="order-actions">
               <button id="printOrderBtn" class="primary-btn" type="button">Imprimir orden de fabricación</button>
               <button id="copyOrderMsgBtn" class="ghost-btn" type="button">Copiar solicitud de antecedentes</button>
@@ -1031,21 +1049,21 @@
     Esta aplicación necesita JavaScript para funcionar.
   </noscript>
 
-  <script src="workflow.rules.js?v=20261230b"></script>
-  <script src="app.js?v=20261230b"></script>
-  <script src="app.mvp.js?v=20261230b"></script>
-  <script src="app.modules.js?v=20261230b"></script>
-  <script src="js/engines/fabrication.engine.js?v=20261230b"></script>
-  <script src="js/data/materials.library.js?v=20261230b"></script>
-  <script src="production.ui.js?v=20261230b"></script>
-  <script src="astor.lab.js?v=20261230b"></script>
-  <script src="reception.lab.js?v=20261230b"></script>
+  <script src="workflow.rules.js?v=20261230c"></script>
+  <script src="app.js?v=20261230c"></script>
+  <script src="app.mvp.js?v=20261230c"></script>
+  <script src="app.modules.js?v=20261230c"></script>
+  <script src="js/engines/fabrication.engine.js?v=20261230c"></script>
+  <script src="js/data/materials.library.js?v=20261230c"></script>
+  <script src="production.ui.js?v=20261230c"></script>
+  <script src="astor.lab.js?v=20261230c"></script>
+  <script src="reception.lab.js?v=20261230c"></script>
   <!-- Supabase SDK intentionally omitted in local pilot; configure authenticated staging before activation. -->
-  <script src="supabase.config.js?v=20261230b"></script>
-  <script src="cloud.sync.js?v=20261230b"></script>
-  <script src="cloud.panel.js?v=20261230b"></script>
-  <script src="auth.ui.js?v=20261230b"></script>
-  <script src="funnel.ui.js?v=20261230b"></script>
+  <script src="supabase.config.js?v=20261230c"></script>
+  <script src="cloud.sync.js?v=20261230c"></script>
+  <script src="cloud.panel.js?v=20261230c"></script>
+  <script src="auth.ui.js?v=20261230c"></script>
+  <script src="funnel.ui.js?v=20261230c"></script>
 </body>
 </html>
 

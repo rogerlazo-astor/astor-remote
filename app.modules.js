@@ -141,8 +141,8 @@
       ["Consentimiento", consentOk(record)],
       ["Evaluación clínica", Boolean(record.fields?.diagnosis || record.fields?.mainPainArea)],
       ["Peso y estatura", Boolean(record.fields?.weightKg && record.fields?.heightCm)],
-      ["Receta médica", Boolean(record.files?.prescription)],
-      ["Fotografías de pies", footCount >= 6],
+      ["Modalidad y orden, si corresponde", ASTOR_FLOW.pathway(record)==="remote-eval"||Boolean(record.files?.prescription?.blob)],
+      ["Fotografías de pies", ASTOR_FLOW.pathway(record)==="remote-eval"?footCount===10:footCount>=6],
       ["Fotografías posturales", posturePhotos >= 2],
       ["Video de marcha", Boolean(record.files?.gaitVideo)],
       ["Medidas", hasMeasures],
@@ -357,6 +357,8 @@
   function filePhotoUrls(record) {
     const keys = [
       "prescription",
+      "imagingReport",
+      "imagingImage",
       "leftDorsal",
       "leftPlantar",
       "rightDorsal",
@@ -527,7 +529,8 @@
       `Completitud: ${progress.percent}%`,
       `IMC: ${bmi.value || "—"} (${bmi.classification})`,
       `Postura: ${posture.level}`,
-      `Receta: ${record.files?.prescription ? "Cargada" : "Pendiente"}`,
+      `Modalidad: ${ASTOR_FLOW.pathway(record)==="remote-eval"?"Evaluación funcional sin orden":"Con orden médica"}`,
+      `Receta: ${record.files?.prescription ? "Cargada" : ASTOR_FLOW.pathway(record)==="remote-eval"?"No requerida en esta modalidad":"Pendiente"}`,
       `Fotos de pies: ${progress.footCount}/10`,
       `Fotos posturales: ${progress.posturePhotos}/4`,
       `Video: ${record.files?.gaitVideo ? "Cargado" : "Pendiente"}`,
@@ -582,3 +585,4 @@
 
   initFourModules();
 })();
+

@@ -144,6 +144,8 @@
 
     const additionalKeys = [
       "prescription",
+      "imagingReport",
+      "imagingImage",
       "gaitVideo",
       "postureFront",
       "postureBack",

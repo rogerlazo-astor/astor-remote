@@ -16,15 +16,22 @@
   const F=r=>r?.fields||{}, C=r=>r?.checks||{}, M=r=>r?.files||{};
   const file=(r,key,pattern)=>{const a=M(r)[key];return Boolean(a&&a.blob&&Number(a.blob.size)>0&&pattern.test(a.type||a.blob.type||""));};
   function photoCount(r,side){return VIEWS.filter(v=>file(r,side+v,/^image\//)).length;}
+  function pathway(r){
+    const f=F(r);
+    if(f.carePath==="prescription"||f.carePath==="remote-eval")return f.carePath;
+    if(!Object.prototype.hasOwnProperty.call(f,"carePath")&&file(r,"prescription",/^(image\/|application\/pdf$)/))return "prescription";
+    return "";
+  }
   function capture(r){
-    const f=F(r),c=C(r);
+    const f=F(r),c=C(r),path=pathway(r),minimum=path==="remote-eval"?5:3;
     const measures=["leftLengthCm","rightLengthCm","leftMttWidthCm","rightMttWidthCm"];
     const items=[
       ["Nombre, teléfono y ciudad",TEXT(f.fullName)&&TEXT(f.phone)&&TEXT(f.city)],
       ["Motivo de consulta",TEXT(f.diagnosis)],
       ["Consentimiento firmado y fecha",CONSENT.every(k=>c[k]===true)&&TEXT(f.consentSignerName)&&DATE(f.consentDate)&&(!c.isMinor||(TEXT(f.guardianName)&&TEXT(f.guardianPhone)))],
-      ["Receta médica adjunta",file(r,"prescription",/^(image\/|application\/pdf$)/)],
-      ["Tres imágenes como mínimo de cada pie",photoCount(r,"left")>=3&&photoCount(r,"right")>=3],
+      ["Elegir modalidad de atención",Boolean(path)],
+      ...(path==="remote-eval"?[]:[["Receta médica adjunta",file(r,"prescription",/^(image\/|application\/pdf$)/)]]),
+      [path==="remote-eval"?"Cinco vistas de cada pie":"Tres imágenes como mínimo de cada pie",photoCount(r,"left")>=minimum&&photoCount(r,"right")>=minimum],
       ["Largo y ancho de ambos pies",measures.every(k=>POS(f[k]))&&Number(f.leftMttWidthCm)<Number(f.leftLengthCm)&&Number(f.rightMttWidthCm)<Number(f.rightLengthCm)],
       ["Video de marcha adjunto",file(r,"gaitVideo",/^video\//)],
       ["Controles de calidad de captura",QUALITY.every(k=>c[k]===true)],
@@ -39,6 +46,7 @@
     if(!capture(r).ready)missing.push("Antecedentes clínicos completos");
     if(needsInPerson(r))missing.push("Evaluación presencial requerida para el piloto");
     if(f.clinicalDisposition!=="Apto remoto"||!TEXT(f.clinicalReviewer)||!TEXT(f.technicalReviewNotes))missing.push("Revisión y decisión clínica documentada");
+    if(pathway(r)==="remote-eval"&&(!TEXT(f.remoteAssessmentNotes)||c.remoteAssessmentConfirmed!==true))missing.push("Evaluación funcional sin orden: fundamento, alcance y decisión profesional documentados");
     if(!TEXT(f.insoleType)||!r?.fabricationProposal?.layers||c.fabricationProposalApproved!==true)missing.push("Propuesta técnica revisada y aprobada");
     if(!TEXT(f.fabricationFinalAdjustments))missing.push("Ajustes finales o constancia de que no se requieren");
     return {ready:missing.length===0,missing};
@@ -110,5 +118,5 @@
     const paid=valid.filter(r=>payment(r).ready);
     return {count:valid.length,paid:paid.length,revenue:paid.reduce((a,r)=>a+Number(F(r).paymentAmount),0),conversion:valid.length?Math.round(100*paid.length/valid.length):0};
   }
-  return {capture,review,payment,release,released,markReleased,labTransition,dispatch,deliver,commercialStage,nextAction,summarize,needsInPerson,STAGES};
+  return {pathway,capture,review,payment,release,released,markReleased,labTransition,dispatch,deliver,commercialStage,nextAction,summarize,needsInPerson,STAGES};
 });
