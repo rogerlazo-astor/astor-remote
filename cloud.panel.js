@@ -202,7 +202,7 @@
         const filesPayload = c.payload?.files || {};
         const totalFiles = Object.keys(filesPayload).length;
         const cloudFiles = Object.values(filesPayload).filter(
-          (f) => f?.cloudUrl
+          (f) => f?.cloudPath
         ).length;
         const syncPct =
           totalFiles > 0 ? Math.round((cloudFiles / totalFiles) * 100) : 0;
@@ -306,8 +306,8 @@
       const name = fromDb?.file_name || fromPayload?.name || key;
       const type = fromDb?.mime_type || fromPayload?.type || "";
       const size = fromDb?.size_bytes || fromPayload?.size || 0;
-      const url = fromDb?.public_url || fromPayload?.cloudUrl || null;
-      const inCloud = Boolean(url);
+      const url = fromDb?.signed_url || null;
+      const inCloud = Boolean(fromDb?.storage_path || fromPayload?.cloudPath);
 
       return `
         <div class="cloud-file-row ${inCloud ? "synced" : "pending"}">
@@ -318,10 +318,10 @@
           </div>
           <div class="cloud-file-status">
             ${
-              inCloud
+              url
                 ? `<a class="cloud-file-link" href="${esc(url)}" target="_blank" rel="noopener">Ver</a>
                    <span class="cloud-badge-ok">✓ Cloud</span>`
-                : `<span class="cloud-badge-pending">Solo local</span>`
+                : `<span class="cloud-badge-pending">${inCloud ? "En nube · acceso no disponible" : "Solo local"}</span>`
             }
           </div>
         </div>
