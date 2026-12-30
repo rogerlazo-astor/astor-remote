@@ -1,0 +1,9 @@
+# Reconocimiento automático de recetas · ASTOR Remote Clinic
+30-12-2026 · Entorno de prueba
+- Edge Function astor-ocr-pilot, autenticación JWT + comprobación de usuario + rol staff.
+- Las cuatro muestras oficiales son generadas sin información de personas. El endpoint solo transmite a OpenAI sus bytes incluidos en el código. Si se usa el flujo de recepción, comprueba el SHA-256 del documento privado y la asignación del revisor; todo otro archivo se rechaza antes de llamar a OpenAI.
+- Cuota concurrente de ocho reservas globales, máximo dos por muestra; no reintenta automáticamente y una llamada fallida consume el intento reservado. Los usuarios no pueden borrar ni leer reservas.
+- El modelo usa Responses API, respuesta JSON estructurada, store:false. La retención de monitoreo de abuso de la API sigue sujeta a los términos/configuración de la organización. Clave exclusivamente en el secreto OPENAI_API_KEY.
+- El modelo no interpreta diagnóstico ni prescribe ni calcula precios; las unidades se normalizan por regla determinista y se consulta el catálogo privado mediante RPC únicamente después de confirmar la lectura. Muestras de control: par tradicional, realce de 15 mm derecho, receta genérica, imagen ilegible. Las dos últimas no admiten precio.
+- Pruebas unitarias del contrato, controles y normalización ejecutadas localmente. Pendiente: ejecución real autenticada contra OpenAI, comprobar vigencia/configuración del secreto y respuesta del modelo para las cuatro muestras. No hay autorización clínica/comercial ni uso de recetas reales.
+- Para avanzar después: validar exactitud con conjunto de recetas desidentificadas autorizado, consentimiento/base de tratamiento y seguridad, catálogo/precios/impuestos/despacho, revisión de indicaciones dudosas, control técnico previo a fabricación. No activar cobros ni procesamiento real antes de las validaciones.

@@ -5,11 +5,12 @@
  const bucket='astor-rx-pilot',table='/rest/v1/astor_rx_requests',columns='id,owner_id,reviewer_id,site,extension,status,version,created_at';
  const labels={draft:'Borrador',submitted:'Recibida · pendiente de revisión',clarify:'Necesitamos una nueva orden de prueba',read:'Orden leída · cotización pendiente'};
  const sites={arica:'Arica',iquique:'Iquique',national:'Otra región'};
- let token=null,expiry=0,member=null,rows=[],epoch=0,timer=null,active=null,reviewURL=null,localURL=null,reviewed=false,busy=false;
+ let token=null,expiry=0,member=null,rows=[],epoch=0,timer=null,active=null,reviewURL=null,localURL=null,reviewed=false,busy=false,ocrPending=null;
  function message(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
  function el(tag,text,cls){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;}
- function setBusy(value){busy=value;for(const b of document.querySelectorAll('#portal button, #signin button, #uploadForm input, #uploadForm select'))b.disabled=value;}
- function closeReview(){if(reviewURL)URL.revokeObjectURL(reviewURL);reviewURL=null;active=null;reviewed=false;$('reviewImage').removeAttribute('src');$('reviewImageWrap').hidden=true;$('download').hidden=true;$('reviewPanel').hidden=true;$('reviewConfirm').checked=false;$('referenceLabel').textContent='';}
+ function setBusy(value){busy=value;for(const b of document.querySelectorAll('#portal button, #signin button, #uploadForm input, #uploadForm select'))b.disabled=value; $('ocrQuote').disabled=value||!ocrPending||!$('ocrConfirm').checked;}
+ function clearOCR(){ocrPending=null;$('ocrPanel').hidden=true;$('ocrInfo').textContent='';$('ocrConfirmWrap').hidden=true;$('ocrConfirm').checked=false;$('ocrQuote').hidden=true;$('ocrQuote').disabled=true;$('ocrQuoteInfo').textContent='';}
+ function closeReview(){clearOCR();if(reviewURL)URL.revokeObjectURL(reviewURL);reviewURL=null;active=null;reviewed=false;$('reviewImage').removeAttribute('src');$('reviewImageWrap').hidden=true;$('download').hidden=true;$('reviewPanel').hidden=true;$('reviewConfirm').checked=false;$('referenceLabel').textContent='';}
  function clearPreview(){if(localURL)URL.revokeObjectURL(localURL);localURL=null;$('previewImage').removeAttribute('src');$('localPreview').hidden=true;}
  function clearSession(msg='Sesión cerrada.'){epoch++;token=null;expiry=0;member=null;rows=[];clearTimeout(timer);closeReview();clearPreview();$('signin').reset();$('uploadForm').reset();$('myRows').replaceChildren();$('reviewRows').replaceChildren();$('portal').hidden=true;$('patient').hidden=true;$('reviewer').hidden=true;$('login').hidden=false;$('logout').hidden=true;setBusy(false);message(msg);}
  function touch(){if(!token)return;clearTimeout(timer);timer=setTimeout(()=>clearSession('Sesión cerrada por inactividad.'),15*60*1000);}
@@ -24,7 +25,7 @@
   if(prefer)headers.Prefer=prefer;
   const r=await fetch(cfg.supabaseUrl+path,{method,headers,cache:'no-store',referrerPolicy:'no-referrer',...(raw?{body:raw}:data===undefined?{}:{body:JSON.stringify(data)})});
   if(stamp!==epoch)throw Error('La sesión cambió.');
-  if(!r.ok){if(auth&&r.status===401)clearSession('Sesión vencida. Ingresa nuevamente.');throw Error(auth?'No se pudo completar la operación. Actualiza y verifica el estado de la solicitud.':'No se pudo iniciar sesión. Revisa tus credenciales.');}
+  if(!r.ok){if(path.startsWith('/functions/')){const b=await r.json().catch(()=>null);if(stamp!==epoch)throw Error('La sesión cambió.');throw Error(b?.reason||'No se pudo completar el reconocimiento.')}if(auth&&r.status===401)clearSession('Sesión vencida. Ingresa nuevamente.');throw Error(auth?'No se pudo completar la operación. Actualiza y verifica el estado de la solicitud.':'No se pudo iniciar sesión. Revisa tus credenciales.');}
   const result=blob?await r.blob():await r.text();if(stamp!==epoch)throw Error('La sesión cambió.');return blob?result:result?JSON.parse(result):null;
  }
  async function run(task){if(busy)return;const stamp=epoch;setBusy(true);try{await task();}catch(e){if(stamp===epoch)message(e.message||'No se pudo completar la operación.',true);}finally{if(stamp===epoch)setBusy(false);}}
@@ -88,10 +89,23 @@
   reviewURL=URL.createObjectURL(file);active=row;$('referenceLabel').textContent='Orden '+row.id.slice(0,8)+' · '+(sites[row.site]||'Sede por confirmar');
   if(meta.mime.startsWith('image/')){$('reviewImage').src=reviewURL;$('reviewImageWrap').hidden=false;reviewed=true;}
   else {$('download').hidden=false;}
-  $('reviewPanel').hidden=false;$('reviewConfirm').disabled=row.status!=='submitted';$('read').hidden=row.status!=='submitted';$('clarify').hidden=row.status!=='submitted';message('Documento disponible para revisión.');$('reviewPanel').scrollIntoView({behavior:'smooth',block:'start'});
+  $('reviewPanel').hidden=false;$('ocrPanel').hidden=row.status!=='submitted';$('reviewConfirm').disabled=row.status!=='submitted';$('read').hidden=row.status!=='submitted';$('clarify').hidden=row.status!=='submitted';message('Documento disponible para revisión.');$('reviewPanel').scrollIntoView({behavior:'smooth',block:'start'});
  }
  $('download').addEventListener('click',()=>{if(!reviewURL||!active||!member)return;const a=document.createElement('a');a.href=reviewURL;a.download='orden-prueba.pdf';a.click();reviewed=true;});
  $('closeReview').addEventListener('click',closeReview);
  for(const [id,to] of [['read','read'],['clarify','clarify']])$(id).addEventListener('click',()=>run(async()=>{if(!active||!reviewed||!$('reviewConfirm').checked)throw Error('Abre y verifica el documento antes de registrar la revisión.');await transition(active,to);closeReview();await load();message('Revisión registrada. No autoriza cobros ni fabricación.');}));
+ $('ocr').addEventListener('click',()=>run(async()=>{
+  if(!active||active.status!=='submitted')throw Error('Orden no disponible.');
+  ocrPending=null;$('ocrConfirmWrap').hidden=true;$('ocrConfirm').checked=false;$('ocrQuote').hidden=true;$('ocrQuoteInfo').textContent='';$('ocrInfo').textContent='Leyendo orden ficticia…';
+  try{const b=await request('/functions/v1/astor-ocr-pilot',{method:'POST',data:{requestId:active.id}});if(b?.source!=='openai')throw Error('Respuesta de IA no confirmada.');
+   const x=b.extraction,r=b.rx;
+   const names={traditional:'Tradicional',heel_lift_only:'Realce independiente',generic_insole:'Genérica',both:'Ambos',left:'Izquierdo',right:'Derecho'};
+   $('ocrInfo').textContent=(x?'Indicación: '+(names[x.kind]||'Pendiente')+' · Lado: '+(names[x.side]||'Pendiente')+' · Cantidad: '+(x.quantity??'Pendiente')+' · Altura: '+(x.heightValue??'No indicada')+' '+(x.heightUnit??'')+'. ':'')+(b.reason||'Verifica la lectura antes de consultar.');
+   const valid=r&&((b.fixture==='par'&&r.kind==='traditional'&&r.side==='both'&&r.quantity===2&&r.heightMm===null)||(b.fixture==='realce'&&r.kind==='heel_lift_only'&&r.side==='right'&&r.quantity===1&&r.heightMm===15));
+   if(b.status==='needs_confirmation'&&valid){ocrPending=r;$('ocrConfirmWrap').hidden=false;$('ocrQuote').hidden=false;}else if(b.status==='needs_confirmation')$('ocrInfo').textContent+=' Lectura discrepante del ejemplo; consulta bloqueada.';
+  }catch(e){$('ocrInfo').textContent=e.message;throw e;}
+ }));
+ $('ocrConfirm').addEventListener('change',()=>{$('ocrQuote').disabled=!ocrPending||!$('ocrConfirm').checked;});
+ $('ocrQuote').addEventListener('click',()=>run(async()=>{if(!ocrPending||!$('ocrConfirm').checked)throw Error('Verifica el documento.');const b=await request('/rest/v1/rpc/astor_prescription_reference',{method:'POST',data:{p_rx:ocrPending}});$('ocrQuoteInfo').textContent=b?.status==='reference'?b.productName+' · '+new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP'}).format(b.amountCLP)+' · Referencia interna, impuestos y envío por confirmar.':b?.reason||'Sin coincidencia.';}));
  window.addEventListener('pagehide',()=>clearSession());
 })();
