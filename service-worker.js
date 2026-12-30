@@ -1,8 +1,13 @@
-const CACHE_NAME = 'astor-remote-v22';
+const CACHE_NAME = 'astor-remote-recovery-20261230';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './styles.modules.css',
+  './production.ui.css',
+  './astor.lab.css',
+  './reception.lab.css',
+  './auth.ui.js',
   './app.js',
   './app.mvp.js',
   './app.modules.js',
@@ -31,20 +36,17 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))
+      Promise.all(keys.filter(key => key.startsWith('astor-remote-') && key !== CACHE_NAME).map(key => caches.delete(key)))
     ).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
-  // No cachear Supabase ni CDN externos
-  const url = event.request.url;
-  if (url.includes('supabase.co') || url.includes('jsdelivr') || url.includes('cdn.')) {
-    event.respondWith(fetch(event.request));
-    return;
-  }
-  event.respondWith(
-    caches.match(event.request).then(cached => cached || fetch(event.request))
-  );
+  const url = new URL(event.request.url);
+  // Keep the cache strictly limited to ASTOR application assets. Never cache API/auth/storage requests.
+  if (url.origin !== self.location.origin) return;
+  const scope = self.registration.scope;
+  if (!ASSETS.some(asset => new URL(asset, scope).pathname === url.pathname)) return;
+  event.respondWith(fetch(event.request).catch(() => caches.match(event.request, { ignoreSearch: true })));
 });
