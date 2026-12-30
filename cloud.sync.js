@@ -138,13 +138,15 @@
       const err = await resp.json().catch(() => ({}));
       throw Object.assign(new Error(err.message || `HTTP ${resp.status}`), { code: err.code, details: err.details });
     }
-    return resp.json();
+    if (resp.status === 204 || resp.headers.get("content-length") === "0") return null;
+    const bodyText = await resp.text();
+    return bodyText ? JSON.parse(bodyText) : null;
   }
 
   function recordPayload(record) {
     const filesMetadata = {};
     for (const [key, file] of Object.entries(record.files || {})) {
-      if (file) filesMetadata[key] = { name: file.name, type: file.type, size: file.size, updatedAt: file.updatedAt || null, cloudPath: file.cloudPath || null, cloudUrl: file.cloudUrl || null };
+      if (file) filesMetadata[key] = { name: file.name, type: file.type, size: file.size, updatedAt: file.updatedAt || null, cloudPath: file.cloudPath || null };
     }
     return { id: record.id, code: record.code, fields: record.fields || {}, checks: record.checks || {}, history: record.history || [], fabricationProposal: record.fabricationProposal || null, createdAt: record.createdAt || null, updatedAt: new Date().toISOString(), files: filesMetadata };
   }
@@ -158,8 +160,8 @@
       // Profile upsert via raw fetch (avoids supabase-js PostgREST JWT issue)
       try {
         await _dbFetch("astor_profiles", "POST",
-          { user_id: session.user.id, role: "patient", display_name: null },
-          "resolution=merge-duplicates"
+          { user_id: session.user.id },
+          "resolution=ignore-duplicates"
         );
       } catch (e) { console.warn("ASTOR profile warning:", e.message); }
       updateCloudBadge("Conectado");
@@ -199,15 +201,14 @@
           errors.push({ key, error: e.message || `HTTP ${uploadResp.status}` });
           continue;
         }
-        const publicUrl = `${c.supabaseUrl}/storage/v1/object/public/${bucket}/${storagePath}`;
         file.cloudPath = storagePath;
-        file.cloudUrl = publicUrl;
+        delete file.cloudUrl;
         // Register in astor_case_files via raw fetch
         await _dbFetch("astor_case_files", "POST",
-          { case_id: caseId, owner_id: userId, file_key: key, file_name: file.name, mime_type: file.type, size_bytes: file.size || null, storage_path: storagePath, public_url: publicUrl },
+          { case_id: caseId, owner_id: userId, file_key: key, file_name: file.name, mime_type: file.type, size_bytes: file.size || null, storage_path: storagePath, public_url: null },
           "resolution=merge-duplicates"
         );
-        uploaded.push({ key, path: storagePath, url: publicUrl });
+        uploaded.push({ key, path: storagePath });
       } catch (err) { errors.push({ key, error: err.message }); }
     }
     return { uploaded, errors };
@@ -279,7 +280,22 @@
   async function listCaseFiles(caseId) {
     await init();
     await ensureSession();
-    return _dbFetch(`astor_case_files?select=file_key,file_name,mime_type,size_bytes,public_url,created_at&case_id=eq.${caseId}&order=created_at.asc`);
+    if (!/^[0-9a-f-]{36}$/i.test(caseId)) throw new Error("ID de caso inválido.");
+    const rows = await _dbFetch(`astor_case_files?select=file_key,file_name,mime_type,size_bytes,storage_path,created_at&case_id=eq.${caseId}&order=created_at.asc`);
+    const c = cfg();
+    const bucket = c.bucket || "astor-case-files";
+    const client = getAuthClient();
+    // Issue temporary links only for files authorized by private Storage policies.
+    return Promise.all((rows || []).map(async row => {
+      if (!row.storage_path) return row;
+      try {
+        const { data, error } = await client.storage.from(bucket).createSignedUrl(row.storage_path, 120);
+        if (error || !data?.signedUrl) return row;
+        const signed = new URL(data.signedUrl);
+        if (signed.origin !== new URL(c.supabaseUrl).origin) return row;
+        return { ...row, signed_url: signed.href };
+      } catch (_) { return row; }
+    }));
   }
 
   function injectCloudButton() {
