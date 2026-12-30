@@ -1350,3 +1350,7 @@ body {
     height: 150px;
   }
 }
+
+
+/* The empty-state overlay must not obscure the calibrated image. */
+.photo-empty[hidden]{display:none!important}
