@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ASTOR Remote Clinic MVP extensions
  * Compatible con el app.js original.
  * Añade IMC, fotografías posturales y revisión final.
@@ -133,7 +133,7 @@
       "consentTerms",
     ];
 
-    return required.every((key) => Boolean(record.checks?.[key]));
+    return required.every((key) => Boolean(record.checks?.[key]))&&Boolean(record.fields?.consentSignerName?.trim())&&/^\d{4}-\d{2}-\d{2}$/.test(record.fields?.consentDate||"")&&(!record.checks?.isMinor||Boolean(record.fields?.guardianName&&record.fields?.guardianPhone));
   }
 
   function countMedia(record) {
@@ -152,7 +152,7 @@
     ];
 
     return [...footKeys, ...additionalKeys].filter(
-      (key) => Boolean(record.files?.[key])
+      (key) => Boolean(record.files?.[key]?.blob?.size)
     ).length;
   }
 
@@ -192,26 +192,8 @@
       return;
     }
 
-    const missing = [];
-    const footPhotoCount =
-      typeof footViews !== "undefined"
-        ? footViews.filter(([key]) => record.files?.[key]).length
-        : 0;
-
-    if (!record.fields?.fullName) missing.push("Nombre del paciente");
-    if (!record.fields?.phone) missing.push("Teléfono o WhatsApp");
-    if (!record.fields?.city) missing.push("Ciudad");
-    if (!consentComplete(record)) missing.push("Consentimiento obligatorio");
-    if (!record.files?.prescription) missing.push("Receta médica");
-    if (footPhotoCount < 6) missing.push("Al menos 6 fotografías de los pies");
-    if (!record.files?.gaitVideo) missing.push("Video de marcha");
-    if (!record.fields?.leftLengthCm && !record.fields?.rightLengthCm) {
-      missing.push("Medidas de al menos un pie");
-    }
-    if (!record.checks?.finalConfirmation) {
-      missing.push("Confirmación final");
-    }
-
+    if(ASTOR_FLOW.released(record)){alert("La orden ya fue liberada.");return;}
+    const missing = ASTOR_FLOW.capture(record).missing;
     if (missing.length) {
       alert(`Faltan los siguientes elementos:\n\n- ${missing.join("\n- ")}`);
 
@@ -221,10 +203,8 @@
       return;
     }
 
-    record.fields.orderStatus =
-      record.fields.paymentStatus === "Validado"
-        ? "En revisión"
-        : "Pago pendiente";
+    record.fields.orderStatus = ASTOR_FLOW.needsInPerson(record) ? "Derivar presencial" : "En revisión";
+    const orderSelect=document.querySelector('[name="orderStatus"]');if(orderSelect)orderSelect.value=record.fields.orderStatus;
 
     if (typeof addHistoryEvent === "function") {
       addHistoryEvent(
@@ -236,7 +216,7 @@
     if (typeof persistActive === "function") persistActive();
 
     refreshFinalReview();
-    alert(`Caso ${record.code} listo para revisión profesional.`);
+    alert(ASTOR_FLOW.needsInPerson(record)?"Caso requiere evaluación presencial. No liberar remotamente.":`Caso ${record.code} listo para revisión profesional. No autoriza fabricación.`);
   }
 
   function setDefaultConsentDate() {
@@ -269,7 +249,7 @@
     calculateBmi();
     renderAllPosturePreviews();
     refreshFinalReview();
-    setDefaultConsentDate();
+    // Fecha de aceptación: debe registrarla quien documenta el consentimiento.
   }
 
   function observePatientChange() {
@@ -302,3 +282,4 @@
 
   initMvpExtensions();
 })();
+

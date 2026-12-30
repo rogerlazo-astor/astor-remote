@@ -1,4 +1,4 @@
-const DB_NAME = 'plantillas-ortopedicas-distancia';
+const DB_NAME = 'astor-remote-pilot-20261230';
 const DB_VERSION = 1;
 const STORE = 'records';
 
@@ -19,7 +19,7 @@ const state = {
   db: null,
   records: [],
   activeId: null,
-  savingTimer: null,
+  savingTimers: new Map(),
   orderFilter: 'todos'
 };
 
@@ -105,17 +105,19 @@ function getAllRecords() {
 
 function saveRecord(record) {
   return new Promise((resolve, reject) => {
-    const request = tx('readwrite').put(record);
-    request.onsuccess = () => resolve(record);
-    request.onerror = () => reject(request.error);
+    const transaction = state.db.transaction(STORE, 'readwrite');
+    transaction.objectStore(STORE).put(record);
+    transaction.oncomplete = () => resolve(record);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error || new Error('Guardado cancelado'));
   });
 }
 
 function createRecord() {
-  const now = new Date();
+  const now = new Date(),id=crypto.randomUUID();
   return {
-    id: crypto.randomUUID(),
-    code: `PO-${now.getFullYear()}-${String(now.getTime()).slice(-6)}`,
+    id,
+    code: `PO-${now.getFullYear()}-${id.slice(0,8).toUpperCase()}`,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
     fields: {
@@ -135,20 +137,44 @@ function setSaveState(text) {
   els.saveState.textContent = text;
 }
 
-async function persistActive() {
-  const record = activeRecord();
-  if (!record) return;
+async function persistRecordLocal(record) {
+  if(!record) return;
+  clearTimeout(state.savingTimers.get(record.id));state.savingTimers.delete(record.id);
   record.updatedAt = new Date().toISOString();
   setSaveState('Guardando');
-  await saveRecord(record);
-  state.records = await getAllRecords();
-  setSaveState('Guardado local');
-  renderAll();
+  try {
+    await saveRecord(record);
+    const at=state.records.findIndex(r=>r.id===record.id);
+    if(at<0)state.records.unshift(record);else state.records[at]=record;
+    setSaveState('Guardado local');
+    renderAll();
+  } catch(error){
+    setSaveState('Error al guardar');
+    console.error('ASTOR local save',error);
+    throw error;
+  }
 }
-
-function scheduleSave() {
-  clearTimeout(state.savingTimer);
-  state.savingTimer = setTimeout(persistActive, 350);
+async function persistActive(){return persistRecordLocal(activeRecord());}
+function scheduleSave(){
+  const record=activeRecord();if(!record)return;
+  clearTimeout(state.savingTimers.get(record.id));
+  state.savingTimers.set(record.id,setTimeout(()=>persistRecordLocal(record).catch(()=>{}),350));
+}
+async function flushPending(){
+  const items=state.records.filter(r=>state.savingTimers.has(r.id));
+  await Promise.all(items.map(persistRecordLocal));
+}
+async function selectRecord(id){
+  await flushPending();
+  if(!state.records.some(r=>r.id===id))return;
+  state.activeId=id;loadActiveIntoUi();renderAll();
+}
+async function newClinicalRecord(){
+  await flushPending();
+  const record=createRecord();
+  state.records.unshift(record);state.activeId=record.id;
+  await persistRecordLocal(record);loadActiveIntoUi();renderAll();
+  return record;
 }
 
 function bindNavigation() {
@@ -195,11 +221,7 @@ function renderPatients() {
   }).join('');
 
   els.table.querySelectorAll('tr').forEach(row => {
-    row.addEventListener('click', () => {
-      state.activeId = row.dataset.id;
-      loadActiveIntoUi();
-      renderAll();
-    });
+    row.addEventListener('click', () => selectRecord(row.dataset.id));
   });
 }
 
@@ -211,16 +233,36 @@ function statusBadge(status) {
 }
 
 function bindForm() {
+  const operational = new Set(['leadSource','leadFollowUpDate','leadLastContactDate','leadOwner','commercialClosed','leadNotes','shippingDate','trackingCode','trackingUrl','deliveryDate','deliveryConfirmed','carrier','address','commune','region','country','internalNotes','labPriority','receptionLabNotes','receptionResponsible','receptionFinalConfirmation','labQualityApproved','labQualityReviewer','labTechnician']);
+  const payment = new Set(['paymentStatus','paymentAmount','paymentDate','paymentValidator','paymentReference','paymentConfirmed','paymentMethod']);
   document.querySelectorAll('input[name], select[name], textarea[name]').forEach(input => {
-    const eventName = input.type === 'checkbox' ? 'change' : 'input';
+    const eventName = input.type === 'checkbox' || input.tagName === 'SELECT' ? 'change' : 'input';
     input.addEventListener(eventName, () => {
-      const record = activeRecord();
-      if (!record) return;
-      if (input.type === 'checkbox') record.checks[input.name] = input.checked;
-      else record.fields[input.name] = input.value;
-      updateHeader(record);
-      renderSummary();
-      scheduleSave();
+      const record = activeRecord();if(!record)return;
+      const name=input.name,isCheck=input.type==='checkbox',map=isCheck?record.checks:record.fields;
+      const prior=map[name],value=isCheck?input.checked:input.value;
+      if(input.readOnly||name==='orderStatus')return;
+      if(ASTOR_FLOW.released(record)&&!operational.has(name)&&!(name==='paymentStatus'&&value==='Reembolsado')){
+        if(isCheck)input.checked=Boolean(prior);else input.value=prior||'';
+        alert('La orden ya fue liberada. Los datos de aprobación y pago quedan bloqueados; solicita revisión del responsable.');return;
+      }
+      map[name]=value;
+      if(payment.has(name)&&name!=='paymentStatus'&&record.fields.paymentStatus==='Validado'){
+        record.fields.paymentStatus='Pendiente';record.checks.paymentConfirmed=false;
+        document.querySelector('[name="paymentStatus"]').value='Pendiente';
+        document.querySelector('[name="paymentConfirmed"]').checked=false;
+      }
+      if(name==='paymentStatus'&&value==='Validado'&&(!ASTOR_FLOW.payment(record).ready||!ASTOR_FLOW.review(record).ready)){
+        map[name]=prior||'Pendiente';input.value=map[name];
+        alert('Primero completa la aprobación clínica y la conciliación del pago (monto, fecha, responsable, referencia y confirmación).');return;
+      }
+      if(!operational.has(name)&&!payment.has(name)&&name!=='fabricationProposalApproved'&&record.checks.fabricationProposalApproved){
+        record.checks.fabricationProposalApproved=false;
+        const approved=document.querySelector('[name="fabricationProposalApproved"]');if(approved)approved.checked=false;
+      }
+      if(name==='clinicalDisposition'&&value==='Derivar presencial')record.fields.orderStatus='Derivar presencial';
+      if(name==='carrier'){const display=document.querySelector('[name="dispatchCarrierDisplay"]');if(display)display.value=value;}
+      updateHeader(record);renderSummary();scheduleSave();
     });
   });
 }
@@ -234,17 +276,21 @@ function loadActiveIntoUi() {
       return;
     }
     if (input.type === 'checkbox') input.checked = Boolean(record.checks[input.name]);
-    else input.value = record.fields[input.name] || '';
+    else input.value = input.name==='dispatchCarrierDisplay' ? (record.fields.carrier||'') : (record.fields[input.name] || '');
+
   });
 
+  document.querySelectorAll('input[type=file]').forEach(input=>input.value='');
   updateHeader(record);
   renderMediaPreviews();
   renderSummary();
 }
 
 function updateHeader(record) {
-  els.activeTitle.textContent = record?.fields.fullName || 'Sin paciente seleccionado';
-  els.recordCode.textContent = `Codigo: ${record?.code || 'nuevo'}`;
+  const name=record?.fields.fullName||'Sin paciente seleccionado';
+  const code=`Codigo: ${record?.code||'nuevo'}`;
+  if(els.activeTitle.textContent!==name)els.activeTitle.textContent=name;
+  if(els.recordCode.textContent!==code)els.recordCode.textContent=code;
 }
 
 function renderSummary() {
@@ -273,8 +319,8 @@ function renderSummary() {
   document.querySelector('#summaryPayment').textContent = record.fields.paymentStatus || 'Pendiente';
   document.querySelector('#summaryShipping').textContent = record.fields.trackingCode || record.fields.carrier || 'Pendiente';
   if (els.remoteReadiness) {
-    const ready = photoCount >= 6 && hasMeasure && completedQuality >= 4;
-    els.remoteReadiness.textContent = ready ? 'Listo para revision' : `${completedQuality} / ${qualityChecks.length} controles`;
+    const capture=ASTOR_FLOW.capture(record),ready=capture.ready;
+    els.remoteReadiness.textContent = ready ? 'Listo para revisión' : `${capture.percent}% antecedentes completos`;
     els.remoteReadiness.classList.toggle('ok', ready);
     els.remoteReadiness.classList.toggle('warn', !ready);
   }
@@ -299,6 +345,12 @@ function buildFootCards() {
 async function handleFile(key, file) {
   const record = activeRecord();
   if (!record || !file) return;
+  if(ASTOR_FLOW.released(record)){alert('La orden fue liberada; solicita revisión antes de cambiar archivos.');return;}
+  if(file.size<=0||file.size>50*1024*1024){alert('Archivo vacío o superior a 50 MB.');return;}
+  const allowed=key==='gaitVideo'?/^video\//:key==='prescription'||key==='paymentProof'?/^(image\/|application\/pdf$)/:/^image\//;
+  if(!allowed.test(file.type)){alert('Tipo de archivo no permitido para este campo.');return;}
+  if(key==='paymentProof'){record.fields.paymentStatus='Comprobante recibido';record.checks.paymentConfirmed=false;}
+  else {record.checks.fabricationProposalApproved=false;const approved=document.querySelector('[name="fabricationProposalApproved"]');if(approved)approved.checked=false;}
   record.files[key] = {
     name: file.name,
     type: file.type,
@@ -306,8 +358,8 @@ async function handleFile(key, file) {
     updatedAt: new Date().toISOString(),
     blob: file
   };
-  await persistActive();
-  renderMediaPreviews();
+  await persistRecordLocal(record);
+  if(activeRecord()?.id===record.id){renderMediaPreviews();const payment=document.querySelector('[name="paymentStatus"]');if(payment)payment.value=record.fields.paymentStatus||'Pendiente';const confirmed=document.querySelector('[name="paymentConfirmed"]');if(confirmed)confirmed.checked=!!record.checks.paymentConfirmed;}
 }
 
 function renderMediaPreviews() {
@@ -327,7 +379,7 @@ function renderPreview(container, fileRecord) {
     container.textContent = 'Sin archivo';
     return;
   }
-  if (fileRecord.type?.startsWith('image/')) {
+  if (fileRecord.type?.startsWith('image/') && fileRecord.blob instanceof Blob) {
     const url = URL.createObjectURL(fileRecord.blob);
     container.dataset.url = url;
     container.innerHTML = `<img alt="${escapeHtml(fileRecord.name)}" src="${url}">`;
@@ -342,6 +394,7 @@ function renderVideo(container, fileRecord) {
     container.textContent = 'Sin video';
     return;
   }
+  if(!(fileRecord.blob instanceof Blob)){container.textContent='Archivo no disponible localmente';return;}
   const url = URL.createObjectURL(fileRecord.blob);
   container.dataset.url = url;
   container.innerHTML = `<video controls playsinline src="${url}"></video>`;
@@ -364,6 +417,7 @@ function renderAll() {
   renderPatients();
   renderSummary();
   renderOrdersBoard();
+  window.dispatchEvent(new CustomEvent("astor:records"));
 }
 
 function escapeHtml(value = '') {
@@ -398,69 +452,18 @@ function exportActiveRecord() {
 }
 
 function getCaseReadiness(record = activeRecord()) {
-  if (!record) return { percent: 0, missing: ['Seleccione o cree un paciente.'], ready: false };
-  const photoCount = footViews.filter(([key]) => record.files[key]).length;
-  const hasMeasure = Boolean(
-    record.fields.leftLengthCm ||
-    record.fields.rightLengthCm ||
-    record.fields.leftMttWidthCm ||
-    record.fields.rightMttWidthCm
-  );
-  const qualityKeys = [
-    'qcPhotosSharp',
-    'qcFullFoot',
-    'qcReferenceVisible',
-    'qcCameraParallel',
-    'qcBothFeet',
-    'qcGaitReady'
-  ];
-  const qualityCount = qualityKeys.filter(key => record.checks[key]).length;
-  const items = [
-    ['Nombre del paciente', Boolean(record.fields.fullName)],
-    ['Telefono de contacto', Boolean(record.fields.phone)],
-    ['Ciudad de envio', Boolean(record.fields.city)],
-    ['Diagnostico o motivo clinico', Boolean(record.fields.diagnosis)],
-    ['Receta medica cargada', Boolean(record.files.prescription)],
-    ['Al menos 6 fotos del pie', photoCount >= 6],
-    ['Medicion de largo/ancho', hasMeasure],
-    ['Video de marcha', Boolean(record.files.gaitVideo)],
-    ['4 controles de calidad o mas', qualityCount >= 4],
-    ['Tipo de plantilla definido', Boolean(record.fields.insoleType)]
-  ];
-  const done = items.filter(([, ok]) => ok).length;
-  return {
-    percent: Math.round((done / items.length) * 100),
-    missing: items.filter(([, ok]) => !ok).map(([label]) => label),
-    ready: done === items.length,
-    photoCount,
-    qualityCount
-  };
+  return ASTOR_FLOW.capture(record);
 }
 
 function getOrderStage(record) {
-  const readiness = getCaseReadiness(record);
-  const status = record.fields.orderStatus || 'Ingreso';
-  const payment = record.fields.paymentStatus || 'Pendiente';
-  if (['Despachada', 'Entregada'].includes(status)) return 'despacho';
-  if (['En fabricacion', 'Lista para despacho'].includes(status)) return 'fabricacion';
-  if (payment !== 'Validado') return 'pago';
-  if (!readiness.ready) return 'faltantes';
+  const stage=ASTOR_FLOW.commercialStage(record);
+  if(['Despachada','Entregada'].includes(stage))return 'despacho';
+  if(stage==='Fabricación')return 'fabricacion';
+  if(stage==='Cotización / pago')return 'pago';
+  if(['Sin contacto','Antecedentes','Derivar presencial','No concretado'].includes(stage))return 'faltantes';
   return 'revision';
 }
-
-function getNextAction(record) {
-  const readiness = getCaseReadiness(record);
-  const payment = record.fields.paymentStatus || 'Pendiente';
-  const status = record.fields.orderStatus || 'Ingreso';
-  if (!record.fields.fullName || !record.fields.phone) return 'Completar datos de contacto';
-  if (readiness.missing.length) return `Pedir: ${readiness.missing.slice(0, 2).join(', ')}`;
-  if (payment !== 'Validado') return 'Validar pago o pedir comprobante';
-  if (status === 'Ingreso' || status === 'En revision') return 'Aprobar orden tecnica';
-  if (status === 'En fabricacion') return 'Revisar fabricacion';
-  if (status === 'Lista para despacho') return 'Coordinar despacho';
-  if (status === 'Despachada') return 'Confirmar entrega';
-  return 'Control post entrega';
-}
+function getNextAction(record){return ASTOR_FLOW.nextAction(record);}
 
 function renderOrdersBoard() {
   const board = document.querySelector('#ordersBoard');
@@ -477,7 +480,7 @@ function renderOrdersBoard() {
   const opsShip = document.querySelector('#opsShip');
   if (opsNew) opsNew.textContent = state.records.filter(record => (record.fields.orderStatus || 'Ingreso') === 'Ingreso').length;
   if (opsMissing) opsMissing.textContent = state.records.filter(record => !getCaseReadiness(record).ready).length;
-  if (opsPaid) opsPaid.textContent = state.records.filter(record => record.fields.paymentStatus === 'Validado').length;
+  if (opsPaid) opsPaid.textContent = state.records.filter(record => ASTOR_FLOW.payment(record).ready).length;
   if (opsShip) opsShip.textContent = state.records.filter(record => record.fields.orderStatus === 'Lista para despacho').length;
 
   if (!rows.length) {
@@ -516,10 +519,8 @@ function renderOrdersBoard() {
   }).join('');
 
   board.querySelectorAll('[data-open-order]').forEach(button => {
-    button.addEventListener('click', () => {
-      state.activeId = button.dataset.openOrder;
-      loadActiveIntoUi();
-      renderAll();
+    button.addEventListener('click', async () => {
+      await selectRecord(button.dataset.openOrder);
       document.querySelector('.nav-item[data-section="ficha"]')?.click();
     });
   });
@@ -573,7 +574,7 @@ function renderProDashboard() {
   const kpiProduction = document.querySelector('#kpiProduction');
   if (kpiPatients) kpiPatients.textContent = state.records.length;
   if (kpiReady) {
-    kpiReady.textContent = state.records.filter(record => getCaseReadiness(record).percent >= 80).length;
+    kpiReady.textContent = state.records.filter(record => getCaseReadiness(record).ready).length;
   }
   if (kpiProduction) {
     kpiProduction.textContent = state.records.filter(record => ['En fabricacion', 'Lista para despacho', 'Despachada'].includes(record.fields.orderStatus)).length;
@@ -583,7 +584,7 @@ function renderProDashboard() {
 function validateActiveRecord() {
   const result = getCaseReadiness();
   const message = result.ready
-    ? 'Ficha lista para revision y fabricacion.'
+    ? 'Antecedentes completos; falta aprobación profesional, conciliación y recepción antes de fabricar.'
     : `Faltantes para dejar la ficha lista:\n- ${result.missing.join('\n- ')}`;
   alert(message);
   addHistoryEvent(result.ready ? 'Ficha validada' : 'Validacion con faltantes', result.ready ? 'Caso listo para revision tecnica.' : result.missing.join(', '));
@@ -604,7 +605,7 @@ function buildPatientRequestMessage(record = activeRecord()) {
 }
 
 function buildPaymentMessage(record = activeRecord()) {
-  if (!record) return '';
+  if (!record || !ASTOR_FLOW.review(record).ready || !(Number(record.fields.paymentAmount)>0)) return '';
   const name = record.fields.fullName || 'paciente';
   const amount = record.fields.paymentAmount ? `$${Number(record.fields.paymentAmount).toLocaleString('es-CL')}` : 'monto pendiente de confirmar';
   const method = record.fields.paymentMethod || 'Transferencia';
@@ -641,6 +642,7 @@ async function copyWhatsAppMessage() {
 
 async function copyPaymentMessage() {
   const text = buildPaymentMessage();
+  if(!text){alert('Primero completa aprobación clínica y monto de cotización.');return;}
   await copyTextToClipboard(text);
   addHistoryEvent('Mensaje de pago copiado', 'Solicitud de pago enviada a portapapeles.');
   alert('Mensaje de pago copiado.');
@@ -667,7 +669,7 @@ function exportDatabase() {
 
 function printManufacturingOrder() {
   const record = activeRecord();
-  if (!record) { window.print(); return; }
+  if(!record||!ASTOR_FLOW.released(record)||!ASTOR_FLOW.release(record).ready){alert('Solo se imprime una orden final liberada con pago y aprobación vigentes.');return;}
 
   const esc = escapeHtml;
   const date = new Date().toLocaleDateString('es-CL');
@@ -777,18 +779,20 @@ async function importDatabase() {
       const imported = JSON.parse(text);
       if (!Array.isArray(imported)) throw new Error('El archivo no es una lista de casos.');
 
-      const valid = imported.filter(item => item?.id && item?.code);
+      const valid = imported.filter(item => item?.id && item?.code && item.fields && item.checks);
       if (!valid.length) throw new Error('No se encontraron casos válidos en el archivo.');
 
       const confirmMsg = `Se importarán ${valid.length} caso(s).\n\nLos casos existentes con el mismo ID serán sobreescritos.\n¿Continuar?`;
       if (!confirm(confirmMsg)) return;
 
+      await flushPending();
       for (const record of valid) {
         record.files = record.files || {};
         // Los blobs no se guardan en JSON — se dejan vacíos
         for (const key of Object.keys(record.files)) {
           if (record.files[key]) delete record.files[key].blob;
         }
+        record.checks.fabricationProposalApproved=false;record.checks.paymentConfirmed=false;record.fields.paymentStatus='Pendiente';record.fields.orderStatus='Información faltante';delete record.fields.sentToProductionAt;delete record.fields.productionReleasedAt;delete record.fields.labStage;
         await saveRecord(record);
       }
 
@@ -842,6 +846,7 @@ async function createDemoRecord() {
 
   const now = new Date();
   const demo = {
+    demo: true,
     id: crypto.randomUUID(),
     code: `DEMO-${String(now.getTime()).slice(-5)}`,
     createdAt: now.toISOString(),
@@ -864,10 +869,10 @@ async function createDemoRecord() {
     },
     files: {},
     fields: {
-      fullName: 'María González Soto',
-      documentId: '12.345.678-9',
-      phone: '+56 9 8765 4321',
-      email: 'maria.gonzalez@ejemplo.cl',
+      fullName: 'CASO FICTICIO ASTOR',
+      documentId: 'DEMO',
+      phone: 'DEMO',
+      email: 'demo@example.invalid',
       city: 'Santiago',
       occupation: 'Profesora',
       weightKg: '72',
@@ -900,18 +905,19 @@ async function createDemoRecord() {
       medicalIndication: 'Soporte plantar completo con control de pronación',
       paymentMethod: 'Transferencia bancaria',
       paymentAmount: '65000',
-      paymentStatus: 'Validado',
-      orderStatus: 'En revisión',
+      paymentStatus: 'Pendiente',
+      orderStatus: 'Ingreso',
       manufacturingDate: new Date(now.getTime() + 3 * 86400000).toISOString().slice(0, 10),
     }
   };
 
+  await flushPending();
+  state.records.unshift(demo);
   await saveRecord(demo);
-  state.records = await getAllRecords();
   state.activeId = demo.id;
   loadActiveIntoUi();
   renderAll();
-  addHistoryEvent('Caso de ejemplo cargado', 'María González · DEMO · datos ficticios para exploración.');
+  addHistoryEvent('Caso de ejemplo cargado', 'Caso ficticio · DEMO · datos ficticios para exploración.');
   alert(`✓ Caso de ejemplo creado: ${demo.code}\n\nExplora las secciones del menú lateral para ver todas las funciones.\nLos datos son ficticios — puedes eliminarlo cuando termines.`);
 }
 
@@ -930,6 +936,16 @@ function bindProEnhancements() {
   document.querySelector('#exportDatabaseBtn')?.addEventListener('click', exportDatabase);
   document.querySelector('#importDatabaseBtn')?.addEventListener('click', importDatabase);
   document.querySelector('#printOrderBtn')?.addEventListener('click', printManufacturingOrder);
+  document.querySelector('#markDispatchBtn')?.addEventListener('click', async()=>{
+    const r=activeRecord();if(!r||r.fields.orderStatus!=='Lista para despacho'||!ASTOR_FLOW.dispatch(r)){alert('Falta una orden aprobada y liberada, calidad, fecha y transportista/código de seguimiento.');return;}
+    r.fields.orderStatus='Despachada';r.fields.dispatchRecordedAt=new Date().toISOString();
+    addHistoryEvent('Despacho registrado','Seguimiento '+r.fields.trackingCode);await persistActive();document.querySelector('[name="orderStatus"]').value='Despachada';
+  });
+  document.querySelector('#markDeliveryBtn')?.addEventListener('click', async()=>{
+    const r=activeRecord();if(!r||!ASTOR_FLOW.deliver(r)){alert('Primero registra despacho, fecha de entrega y confirmación del receptor.');return;}
+    r.fields.orderStatus='Entregada';r.fields.labStage='Entregada';r.fields.labCompletedAt=new Date().toISOString();
+    addHistoryEvent('Entrega confirmada','Programar control de adaptación');await persistActive();document.querySelector('[name="orderStatus"]').value='Entregada';
+  });
   document.querySelector('#copyShippingMsgBtn')?.addEventListener('click', async () => {
     const text = buildShippingMessage();
     if (!text) { alert('Primero selecciona un caso.'); return; }
@@ -1124,7 +1140,8 @@ function advancePhotoMeasureMode() {
 
 function applyPhotoMeasuresToRecord() {
   const record = activeRecord();
-  if (!record) return;
+  if (!record||ASTOR_FLOW.released(record)) return;
+  record.checks.fabricationProposalApproved=false;
   const foot = els.photoTargetFoot.value;
   const length = measurePhotoPair('length');
   const width = measurePhotoPair('width');
@@ -1314,23 +1331,19 @@ async function init() {
   bindSoleCamera();
   bindProEnhancements();
 
-  document.querySelector('#newRecordBtn').addEventListener('click', async () => {
-    const record = createRecord();
-    state.records.unshift(record);
-    state.activeId = record.id;
-    await saveRecord(record);
-    loadActiveIntoUi();
-    renderAll();
-  });
+  document.querySelector('#newRecordBtn').addEventListener('click', newClinicalRecord);
 
   document.querySelector('#copyLeftToRight').addEventListener('click', () => {
     const record = activeRecord();
-    if (!record) return;
+    if (!record || ASTOR_FLOW.released(record)) return;
+    if(!confirm('Solo copia si las medidas de ambos pies fueron verificadas independientemente. ¿Confirmas?'))return;
+    record.checks.qcBothFeet=false;record.checks.finalConfirmation=false;
     record.fields.rightLengthCm = record.fields.leftLengthCm || '';
     record.fields.rightMttWidthCm = record.fields.leftMttWidthCm || '';
     record.fields.rightHeelWidthCm = record.fields.leftHeelWidthCm || '';
     record.fields.rightShoeSize = record.fields.leftShoeSize || '';
     record.fields.rightArch = record.fields.leftArch || '';
+    record.checks.fabricationProposalApproved=false;
     loadActiveIntoUi();
     scheduleSave();
   });
@@ -1353,3 +1366,4 @@ init().catch(error => {
   console.error(error);
   setSaveState('Error al iniciar');
 });
+

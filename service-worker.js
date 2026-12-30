@@ -1,8 +1,13 @@
-const CACHE_NAME = 'astor-remote-recovery-20261230';
+const CACHE_NAME = 'astor-remote-pilot-20261230b';
 const ASSETS = [
   './',
   './index.html',
+  './logo.png',
   './styles.css',
+  './funnel.css',
+  './funnel.ui.js',
+  './workflow.rules.js',
+  './remote.html',
   './styles.modules.css',
   './production.ui.css',
   './astor.lab.css',
@@ -22,7 +27,6 @@ const ASSETS = [
   './js/data/materials.library.js',
   './manifest.webmanifest',
   './icon.svg',
-  './logo.png',
   './photo-guide.svg'
 ];
 
@@ -50,3 +54,4 @@ self.addEventListener('fetch', event => {
   if (!ASSETS.some(asset => new URL(asset, scope).pathname === url.pathname)) return;
   event.respondWith(fetch(event.request).catch(() => caches.match(event.request, { ignoreSearch: true })));
 });
+

@@ -206,8 +206,18 @@
       return;
     }
 
+    if(ASTOR_FLOW.released(record)){alert("Orden liberada: no regenerar propuesta.");return;}
     const data = proposal();
     if (!data) return;
+    record.checks.fabricationProposalApproved=false;
+    const approved=document.querySelector('[name="fabricationProposalApproved"]');if(approved)approved.checked=false;
+    showProposal(data);
+    record.fabricationProposal = data;
+    if (typeof addHistoryEvent === "function") addHistoryEvent("Propuesta generada · revisar y aprobar", "Propuesta preliminar registrada.");
+    if (typeof persistActive === "function") persistActive();
+  }
+
+  function showProposal(data) {
 
     document.querySelector("#astorBaseMaterial").textContent =
       data.layers.base.material;
@@ -254,16 +264,6 @@
       }
     }
 
-    record.fabricationProposal = data;
-
-    if (typeof addHistoryEvent === "function") {
-      addHistoryEvent(
-        "Propuesta de fabricación generada",
-        `Base EVA ${data.layers.base.shoreA} Shore A de ${data.layers.base.thicknessMm} mm.`
-      );
-    }
-
-    if (typeof persistActive === "function") persistActive();
   }
 
   function loadSavedProposal() {
@@ -276,12 +276,18 @@
     if (approved) approved.checked = Boolean(record.checks?.fabricationProposalApproved);
     if (adjustments) adjustments.value = record.fields?.fabricationFinalAdjustments || "";
 
-    if (record.fabricationProposal) renderProposal();
+    if (record.fabricationProposal) showProposal(record.fabricationProposal);
+    else {
+      for(const id of ["astorBaseMaterial","astorBaseDensity","astorBaseThickness","astorStructureMaterial","astorStructureExtension","astorStructureNotes","astorTopMaterial","astorTopThickness","astorHeelCup","astorArchProfile","astorCorrectionsList","astorUnloadsList","astorTopExtras","astorReinforcements","astorManufacturingNotes","astorRationale"]){
+        const el=document.getElementById(id);if(el)el.textContent="Sin propuesta";
+      }
+      const box=document.getElementById("astorProductionAlert");if(box){box.hidden=true;box.textContent="";}
+    }
   }
 
   function persistValidation() {
     const record = rec();
-    if (!record) return;
+    if (!record || ASTOR_FLOW.released(record)) return;
 
     record.checks = record.checks || {};
     record.fields = record.fields || {};
@@ -362,36 +368,14 @@
   }
 
   function releaseOrder() {
-    const record = rec();
-    if (!record) {
-      alert("Primero crea o selecciona un caso.");
-      return;
-    }
-
-    const approved =
-      document.querySelector('[name="fabricationProposalApproved"]')?.checked;
-
-    if (!approved) {
-      alert("Debes aprobar la propuesta técnica antes de liberar la orden.");
-      return;
-    }
-
+    const record=rec();
+    if(!record)return alert("Selecciona un caso.");
     persistValidation();
-
-    record.fields.orderStatus = "En fabricación";
-    record.fields.productionReleasedAt = new Date().toISOString();
-
-    if (typeof addHistoryEvent === "function") {
-      addHistoryEvent(
-        "Orden liberada a producción",
-        record.fields.fabricationFinalAdjustments || "Sin ajustes adicionales."
-      );
-    }
-
-    if (typeof persistActive === "function") persistActive();
-    if (typeof renderAll === "function") renderAll();
-
-    alert(`Caso ${record.code} liberado a producción.`);
+    if(ASTOR_FLOW.released(record))return alert("Orden ya liberada.");
+    const missing=[...ASTOR_FLOW.review(record).missing,...ASTOR_FLOW.payment(record).missing];
+    if(missing.length){alert("No se puede liberar: "+missing.join("; "));return;}
+    document.querySelector('.nav-item[data-section="recepcion-lab"]')?.click();
+    alert("La liberación debe confirmarse en Recepción LAB con responsable.");
   }
 
   function observeRecordChange() {
@@ -415,3 +399,4 @@
 
   init();
 })();
+

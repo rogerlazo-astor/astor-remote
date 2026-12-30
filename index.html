@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
+  <meta name="robots" content="noindex,nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#071827">
   <meta name="description" content="ASTOR Remote Clinic: evaluación remota para órtesis plantares personalizadas.">
@@ -14,6 +15,7 @@
   <link rel="stylesheet" href="astor.lab.css">
   <link rel="stylesheet" href="reception.lab.css">
   <link rel="stylesheet" href="cloud.sync.css">
+  <link rel="stylesheet" href="funnel.css">
 </head>
 
 <body>
@@ -28,7 +30,8 @@
       </div>
 
       <nav class="nav-list" aria-label="Secciones">
-        <button class="nav-item active" data-section="inicio" type="button">
+        <button class="nav-item active" data-section="embudo" type="button"><span class="icon">↗</span><span>Embudo comercial</span></button>
+        <button class="nav-item" data-section="inicio" type="button">
           <span class="icon">A</span><span>Inicio</span>
         </button>
         <button class="nav-item" data-section="pacientes" type="button">
@@ -96,7 +99,15 @@
       </header>
 
       <!-- INICIO COMERCIAL -->
-      <section id="inicio" class="view active-view">
+      <div class="pilot-warning" role="status">Entorno de validación interna: usa únicamente datos ficticios. No es un portal clínico habilitado para pacientes.</div>
+      <section id="embudo" class="view active-view">
+        <div class="funnel-hero"><div><h3>Embudo comercial ASTOR Remote</h3><p>Prioriza contactos pendientes, seguimiento, cotizaciones, pagos conciliados y órdenes autorizadas.</p><p><a href="remote.html" target="_blank" rel="noopener">Ver página pública de consultas</a></p></div><button id="funnelNew" class="primary-btn" type="button">Registrar consulta</button></div>
+        <div class="funnel-stats"><article><strong id="funnelTotal">0</strong><span>Contactos registrados</span></article><article><strong id="funnelPaid">0</strong><span>Pagos conciliados</span></article><article><strong id="funnelRevenue">$0</strong><span>Pagos registrados</span></article><article><strong id="funnelConversion">—</strong><span>Conversión a pago</span></article></div>
+        <p class="workflow-info">Indicadores de la base local, no de Bsale ni del banco. Los casos DEMO no se contabilizan. No ingreses datos reales durante el piloto.</p>
+        <div class="funnel-controls"><input id="funnelSearch" type="search" placeholder="Buscar caso, ciudad u origen" aria-label="Buscar consulta"><select id="funnelFilter" aria-label="Filtrar consultas"><option>Todos</option><option>Seguimiento pendiente</option><option>Sin contacto</option><option>Antecedentes</option><option>Revisión profesional</option><option>Derivar presencial</option><option>Cotización / pago</option><option>Pago confirmado</option><option>Fabricación</option><option>Despachada</option><option>Entregada</option><option>No concretado</option></select><span id="funnelCount" aria-live="polite">0 casos</span></div>
+        <div id="funnelRows" class="funnel-list"></div>
+      </section>
+      <section id="inicio" class="view">
         <div class="pro-hero">
           <div>
             <p class="eyebrow">Atención remota guiada</p>
@@ -332,6 +343,12 @@
             </label>
             <label>Teléfono / WhatsApp<input name="phone" type="tel" autocomplete="tel" required></label>
             <label>Correo electrónico<input name="email" type="email" autocomplete="email"></label>
+            <label>Origen de la consulta<select name="leadSource"><option value="">Seleccionar</option><option>Instagram</option><option>Facebook</option><option>WhatsApp ASTOR</option><option>Web ASTOR Remote</option><option>Paciente anterior</option><option>Derivación profesional</option><option>Otro</option></select></label>
+            <label>Fecha del próximo contacto<input name="leadFollowUpDate" type="date"></label>
+            <label>Último contacto<input name="leadLastContactDate" type="date"></label>
+            <label>Responsable comercial<input name="leadOwner"></label>
+            <label>Cierre comercial<select name="commercialClosed"><option value="">Seguimiento activo</option><option>No concretado</option></select></label>
+            <label>Nota comercial (sin datos clínicos)<textarea name="leadNotes" rows="3"></textarea></label>
           </fieldset>
 
           <fieldset>
@@ -890,6 +907,9 @@
             </label>
             <label>Monto<input name="paymentAmount" type="number" min="0" step="1000"></label>
             <label>Fecha del pago<input name="paymentDate" type="date"></label>
+            <label>Responsable de conciliación<input name="paymentValidator" placeholder="Operador ASTOR"></label>
+            <label>Referencia interna de pago<input name="paymentReference" placeholder="ID de transacción o recibo"></label>
+            <label><input name="paymentConfirmed" type="checkbox"> Verifiqué el ingreso efectivo contra el banco o caja.</label>
             <label>Estado del pago
               <select name="paymentStatus">
                 <option>Pendiente</option>
@@ -908,10 +928,12 @@
           <fieldset>
             <legend>Producción y despacho</legend>
             <label>Estado de la orden
-              <select name="orderStatus">
+              <select name="orderStatus" disabled aria-label="Estado de orden (controlado por el flujo)">
                 <option>Ingreso</option>
                 <option>En revisión</option>
                 <option>Información faltante</option>
+                <option>Pago pendiente</option>
+                <option>Derivar presencial</option>
                 <option>Aprobada</option>
                 <option>En fabricación</option>
                 <option>Control de calidad</option>
@@ -920,9 +942,15 @@
                 <option>Entregada</option>
               </select>
             </label>
+            <label>Decisión profesional<select name="clinicalDisposition"><option value="">Pendiente de revisión</option><option>Apto remoto</option><option>Derivar presencial</option></select></label>
+            <label>Profesional responsable<input name="clinicalReviewer"></label>
             <label>Fecha de fabricación<input name="manufacturingDate" type="date"></label>
             <label>Fecha de despacho<input name="shippingDate" type="date"></label>
             <label>Enlace de seguimiento<input name="trackingUrl" type="url" placeholder="https://"></label>
+            <label>Transportista<input name="dispatchCarrierDisplay" readonly placeholder="Seleccionar en datos del paciente"></label>
+            <label>Fecha de entrega<input name="deliveryDate" type="date"></label>
+            <label><input type="checkbox" name="deliveryConfirmed"> Entrega confirmada por receptor.</label>
+            <div class="workflow-actions"><button id="markDispatchBtn" type="button" class="primary-btn">Registrar despacho</button><button id="markDeliveryBtn" type="button" class="ghost-btn">Confirmar entrega</button></div>
             <label>Revisión técnica<textarea name="technicalReviewNotes" rows="4"></textarea></label>
             <label>Notas internas<textarea name="internalNotes" rows="5"></textarea></label>
             <div class="order-actions">
@@ -1003,18 +1031,21 @@
     Esta aplicación necesita JavaScript para funcionar.
   </noscript>
 
-  <script src="app.js?v=20261230"></script>
-  <script src="app.mvp.js?v=20261230"></script>
-  <script src="app.modules.js?v=20261230"></script>
-  <script src="js/engines/fabrication.engine.js?v=20261230"></script>
-  <script src="js/data/materials.library.js?v=20261230"></script>
-  <script src="production.ui.js?v=20261230"></script>
-  <script src="astor.lab.js?v=20261230"></script>
-  <script src="reception.lab.js?v=20261230"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="supabase.config.js?v=20261230"></script>
-  <script src="cloud.sync.js?v=20261230"></script>
-  <script src="cloud.panel.js?v=20261230"></script>
-  <script src="auth.ui.js?v=20261230"></script>
+  <script src="workflow.rules.js?v=20261230b"></script>
+  <script src="app.js?v=20261230b"></script>
+  <script src="app.mvp.js?v=20261230b"></script>
+  <script src="app.modules.js?v=20261230b"></script>
+  <script src="js/engines/fabrication.engine.js?v=20261230b"></script>
+  <script src="js/data/materials.library.js?v=20261230b"></script>
+  <script src="production.ui.js?v=20261230b"></script>
+  <script src="astor.lab.js?v=20261230b"></script>
+  <script src="reception.lab.js?v=20261230b"></script>
+  <!-- Supabase SDK intentionally omitted in local pilot; configure authenticated staging before activation. -->
+  <script src="supabase.config.js?v=20261230b"></script>
+  <script src="cloud.sync.js?v=20261230b"></script>
+  <script src="cloud.panel.js?v=20261230b"></script>
+  <script src="auth.ui.js?v=20261230b"></script>
+  <script src="funnel.ui.js?v=20261230b"></script>
 </body>
 </html>
+

@@ -216,6 +216,7 @@
 
   async function syncRecord(record) {
     if (!record) throw new Error("No existe un caso activo.");
+    if(record.demo||String(record.code||"").startsWith("DEMO-"))throw new Error("Los casos ficticios no se sincronizan a la base clínica.");
     updateCloudBadge("Enviando...");
     try {
       await init();
@@ -334,3 +335,4 @@
   window.ASTOR_CLOUD = { init, syncRecord, listCloudCases, listCaseFiles, isConfigured, getClient };
   initUi();
 })();
+

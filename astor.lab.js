@@ -88,6 +88,7 @@
   }
 
   async function persistRecord(record) {
+    if(typeof persistRecordLocal==="function"){await persistRecordLocal(record);return;}
     if (typeof saveRecord === "function") {
       await saveRecord(record);
       return;
@@ -100,11 +101,13 @@
 
   async function loadRecords() {
     try {
-      if (typeof getAllRecords === "function") {
-        labRecords = (await getAllRecords()).map(ensureLabData);
+      if(typeof state!=="undefined"&&state.db&&Array.isArray(state.records)){
+        labRecords=state.records.filter(ASTOR_FLOW.released).map(ensureLabData);
+      } else if (typeof getAllRecords === "function") {
+        labRecords = (await getAllRecords()).filter(ASTOR_FLOW.released).map(ensureLabData);
       } else {
         const active = typeof activeRecord === "function" ? activeRecord() : null;
-        labRecords = active ? [ensureLabData(active)] : [];
+        labRecords = active && ASTOR_FLOW.released(active) ? [ensureLabData(active)] : [];
       }
     } catch (error) {
       console.error("ASTOR LAB: no se pudieron cargar los casos", error);
@@ -420,6 +423,15 @@
   async function setRecordStage(record, newStage) {
     const oldStage = stageOf(record);
     if (oldStage === newStage) return;
+    if(newStage==="Entregada")return alert("Confirma la entrega desde Pago y orden, con fecha y verificación del receptor.");
+    if(newStage==="Lista para entrega"&&oldStage==="Control de calidad"){
+      if(!ASTOR_FLOW.release(record).ready||!String(record.fields.labTechnician||"").trim())return alert("Orden bloqueada; revisa aprobación, pago y técnico.");
+      const reviewer=prompt("Responsable del control de calidad (verifica el protocolo completo antes de confirmar):");
+      if(!reviewer?.trim()||!confirm("¿Confirmas que el control de calidad físico fue aprobado según el protocolo ASTOR?"))return;
+      record.fields.labQualityReviewer=reviewer.trim();record.checks.labQualityApproved=true;
+    }
+    const gate=ASTOR_FLOW.labTransition(record,newStage);
+    if(!gate.ok){alert(gate.message);return;}
 
     const now = new Date().toISOString();
     record.fields.labStage = newStage;
@@ -429,9 +441,7 @@
       record.fields.labStartedAt = now;
     }
 
-    if (newStage === "Entregada") {
-      record.fields.labCompletedAt = now;
-    }
+    if(newStage==="Entregada"){alert("Confirma la entrega desde Pago y orden, con fecha y verificación del receptor.");return;}
 
     if (newStage === "Lista para entrega") {
       record.fields.orderStatus = "Lista para despacho";
@@ -635,8 +645,10 @@
     injectNavigation();
     injectLabSection();
     observeChanges();
+    window.addEventListener("astor:records",()=>{if(document.querySelector("#laboratorio.active-view"))loadRecords();});
     loadRecords();
   }
 
   init();
 })();
+

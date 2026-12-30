@@ -4,6 +4,7 @@
 let _client=null;
 
 function getClient(){
+  if(window.ASTOR_CLOUD_CONFIG?.enabled!==true)return null;
   if(_client)return _client;
   // Reuse cloud.sync.js client to share session storage (avoids lock conflict)
   if(window.ASTOR_CLOUD?.getClient){
@@ -99,6 +100,7 @@ function updateUI(user){
 }
 
 async function init(){
+  if(window.ASTOR_CLOUD_CONFIG?.enabled!==true)return;
   let tries=0;
   while(!window.supabase?.createClient&&tries++<30)await new Promise(r=>setTimeout(r,200));
   const client=getClient();if(!client)return;
