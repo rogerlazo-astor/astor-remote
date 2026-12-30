@@ -1,0 +1,72 @@
+(() => {
+"use strict";
+const $=id=>document.getElementById(id),cfg=window.ASTOR_CLOUD_CONFIG;
+const login=$("signin"), form=$("leadForm"), dashboard=$("dashboard"), status=$("status");
+const stages=["Nueva consulta","Contactado","Evaluación coordinada","Cotizado","Pago confirmado","Cerrado","No concretado"];
+const fmt=n=>new Intl.NumberFormat("es-CL",{style:"currency",currency:"CLP",maximumFractionDigits:0}).format(n||0);
+const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Santiago"}).format(new Date());
+let token=null,expires=0,rows=[],active=null,timer=null,epoch=0;
+function message(s,error=false){status.textContent=s;status.classList.toggle("error",error);}
+function clearSession(s="Sesión cerrada."){epoch++;token=null;expires=0;rows=[];active=null;clearTimeout(timer);form.reset();$("rows").replaceChildren();["total","due","paid"].forEach(x=>$(x).textContent="0");$("revenue").textContent="$0";dashboard.hidden=true;$("login").hidden=false;$("logout").hidden=true;login.reset();message(s);}
+function touch(){if(!token)return;clearTimeout(timer);timer=setTimeout(()=>clearSession("Sesión cerrada por inactividad. Ingresa nuevamente."),15*60*1000);}
+document.addEventListener("pointerdown",touch);document.addEventListener("keydown",touch);
+async function request(path,{method="GET",body,auth=true,prefer}={}){
+ if(!cfg?.supabaseUrl||!cfg?.publishableKey)throw Error("Configuración no disponible.");
+ if(auth&&(!token||Date.now()>=expires)){clearSession("Sesión vencida. Ingresa nuevamente.");throw Error("Sesión vencida.");}
+ const headers={"apikey":cfg.publishableKey,"Content-Type":"application/json"};if(auth)headers.Authorization="Bearer "+token;if(prefer)headers.Prefer=prefer;
+ const r=await fetch(cfg.supabaseUrl+path,{method,headers,cache:"no-store",...(body===undefined?{}:{body:JSON.stringify(body)})});
+ if(!r.ok){if(auth&&r.status===401)clearSession("Sesión vencida. Ingresa nuevamente.");throw Error(auth?"No se pudo realizar la operación. Revisa los datos y permisos.":"No se pudo iniciar sesión. Verifica tus credenciales.");}
+ const response=await r.text();return response?JSON.parse(response):null;
+}
+login.addEventListener("submit",async e=>{
+ e.preventDefault();const b=login.querySelector("button"),email=login.elements.email.value.trim(),password=login.elements.password.value;b.disabled=true;login.elements.password.value="";message("Verificando acceso...");
+ try{
+  const data=await request("/auth/v1/token?grant_type=password",{method:"POST",body:{email,password},auth:false});
+  if(!data?.access_token||!data?.user?.id)throw Error("No se recibió una sesión válida.");
+  token=data.access_token;expires=Date.now()+Math.max(0,Number(data.expires_in||3600)-30)*1000;
+  const profile=await request("/rest/v1/astor_profiles?select=role&user_id=eq."+encodeURIComponent(data.user.id));
+  if(!Array.isArray(profile)||!["staff","admin"].includes(profile[0]?.role)){clearSession("Esta cuenta no está autorizada para la gestión comercial.");return;}
+  $("login").hidden=true;dashboard.hidden=false;$("logout").hidden=false;touch();edit(null);await load();message("Acceso autorizado.");
+ }catch(err){clearSession(err.message);}finally{b.disabled=false;}
+});
+$("logout").addEventListener("click",async()=>{const t=token;clearSession();if(t)try{await fetch(cfg.supabaseUrl+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:cfg.publishableKey,Authorization:"Bearer "+t}});}catch{}});
+const fields=["contact_name","phone","city","source","next_contact","stage","quote_amount","paid_amount","paid_at","payment_ref"];
+function edit(row){
+ active=row;form.reset();$("editorTitle").textContent=row?"Actualizar consulta":"Nueva consulta";$("cancel").hidden=!row;
+ fields.forEach(k=>{if(k!=="stage"&&row&&row[k]!=null)form.elements[k].value=row[k];});
+ const current=row?.stage||"Nueva consulta",choices=[current];
+ if(row&&!["Cerrado","No concretado"].includes(current)){choices.push(stages[stages.indexOf(current)+1]);if(stages.indexOf(current)<4)choices.push("No concretado");}
+ $("stage").replaceChildren(...choices.map(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;return o;}));
+ $("stage").value=current;toggle();
+}
+function toggle(){
+ const s=$("stage").value,paid=["Pago confirmado","Cerrado"].includes(s),locked=["Pago confirmado","Cerrado"].includes(active?.stage);
+ $("quoteBox").hidden=!["Cotizado","Pago confirmado","Cerrado"].includes(s);
+ $("paymentBox").hidden=!paid;$("verifiedBox").hidden=!paid||locked;
+ form.elements.quote_amount.required=!$("quoteBox").hidden;form.elements.quote_amount.disabled=locked;
+ ["paid_amount","paid_at","payment_ref"].forEach(k=>{form.elements[k].required=paid;form.elements[k].disabled=locked;});
+ form.elements.verified.required=paid&&!locked;
+ if(!locked)form.elements.verified.checked=false;
+}
+$("stage").addEventListener("change",toggle);$("cancel").addEventListener("click",()=>edit(null));
+async function load(){const version=epoch;const result=await request("/rest/v1/astor_remote_leads?select=*&order=created_at.desc&limit=500");if(epoch!==version||!token)return;rows=Array.isArray(result)?result:[];render();}
+function due(r){return r.next_contact&&r.next_contact<=today()&&!["Cerrado","No concretado"].includes(r.stage);}
+function el(tag,value,cls){let x=document.createElement(tag);x.textContent=value;if(cls)x.className=cls;return x;}
+function render(){
+ const paid=rows.filter(r=>["Pago confirmado","Cerrado"].includes(r.stage));$("total").textContent=rows.length;$("due").textContent=rows.filter(due).length;$("paid").textContent=paid.length;$("revenue").textContent=fmt(paid.reduce((s,r)=>s+(r.paid_amount||0),0));$("scope").textContent=rows.length===500?"Mostrando 500 consultas más recientes":"Consultas cargadas: "+rows.length;
+ const f=$("filter").value, q=$("search").value.toLowerCase().trim(),filtered=rows.filter(r=>(f==="Todos"||(f==="Seguimiento pendiente"?due(r):r.stage===f))&&[r.contact_name,r.phone,r.city].join(" ").toLowerCase().includes(q)).sort((a,b)=>String(a.next_contact||"9999").localeCompare(String(b.next_contact||"9999")));
+ const container=$("rows");container.replaceChildren();if(!filtered.length)container.append(el("p","No hay consultas en este filtro.","muted"));
+ for(const r of filtered){const item=el("article","",due(r)?"lead overdue":"lead");item.append(el("h3",r.contact_name),el("p",r.phone+" · "+r.city),el("span",r.stage,"stage"),el("p",r.source+" · "+(r.next_contact?"Próximo contacto "+r.next_contact:"Sin próximo contacto")),el("p",r.paid_amount?"Pago conciliado: "+fmt(r.paid_amount):r.quote_amount?"Cotizado: "+fmt(r.quote_amount):"Sin cotización"));const b=el("button","Abrir y actualizar");b.type="button";b.addEventListener("click",()=>{edit(r);$("editorTitle").scrollIntoView({behavior:"smooth",block:"start"});});item.append(b);container.append(item);}
+}
+$("filter").addEventListener("change",render);$("search").addEventListener("input",render);$("reload").addEventListener("click",async()=>{try{await load();message("Consultas actualizadas.");}catch(e){message(e.message,true);}});
+form.addEventListener("submit",async e=>{
+ e.preventDefault();if(!token)return;
+ const v=k=>form.elements[k].value.trim(),s=v("stage"),quoted=["Cotizado","Pago confirmado","Cerrado"].includes(s),paid=["Pago confirmado","Cerrado"].includes(s),locked=["Pago confirmado","Cerrado"].includes(active?.stage);
+ const body={contact_name:v("contact_name"),phone:v("phone"),city:v("city"),source:v("source"),next_contact:v("next_contact")||null,stage:s};
+ if(!/^\+?[0-9() .-]{7,25}$/.test(body.phone)||body.phone.replace(/\D/g,"").length<7||body.phone.replace(/\D/g,"").length>15){message("Revisa el teléfono.",true);return;}
+ if(active){body.version=active.version;body.quote_amount=quoted?Number(v("quote_amount")):null;}
+ if(paid){if(!locked&&(!form.elements.verified.checked||Number(v("paid_amount"))!==Number(v("quote_amount")))){message("Confirma el monto exacto y la conciliación del pago.",true);return;}body.paid_amount=Number(v("paid_amount"));body.paid_at=v("paid_at");body.payment_ref=v("payment_ref");}
+ const b=$("save");b.disabled=true;message("Guardando...");
+ try{const path="/rest/v1/astor_remote_leads"+(active?"?id=eq."+encodeURIComponent(active.id)+"&version=eq."+encodeURIComponent(active.version):"");const saved=await request(path,{method:active?"PATCH":"POST",body,prefer:"return=representation"});if(!Array.isArray(saved)||!saved.length){message("La consulta cambió en otro dispositivo. Actualiza antes de volver a editar.",true);await load();return;}edit(null);await load();message("Consulta guardada correctamente.");}catch(err){message(err.message,true);}finally{b.disabled=false;}
+});
+})();
