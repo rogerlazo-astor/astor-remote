@@ -1,0 +1,39 @@
+# ASTOR Remote Clinic — auditoría de cierre para primeras pruebas
+Fecha: 30 de diciembre de 2026. Alcance: recuperación del proyecto original, embudo comercial, solicitud de receta, captura clínica, cotización, fabricación y despacho. Se conservaron módulos históricos y no se habilitó atención real ni facturación automática.
+
+## Resultado verificable de este corte
+- Se corrigió la expresión regular de Storage del piloto técnico: el patrón anterior rechazaba un nombre válido como prescription.pdf con standard_conforming_strings activo. Migración astor_intake_file_policy_fix aplicada. Las dos modalidades ahora superan la prueba positiva de registro de metadatos de todas las vistas, marcha y receta cuando corresponde, seguida de envío y decisión profesional.
+- Migración astor_early_prescription_pilot aplicada después de reforzar y explicitar controles de pertenencia de cada archivo. La primera propuesta fue rechazada por riesgo de privacidad; la versión efectiva comprueba usuario autenticado no anónimo, membresía activa, propietario o revisor expresamente asignado, estado y ruta fija. Bucket astor-rx-pilot privado, JPG/PNG/PDF, hasta 10 MB; sin reemplazo ni borrado por clientes. No se publican datos ni se permiten altas de pacientes desde esta página.
+- Nueva tabla astor_rx_requests: draft -> submitted -> read/clarify. El envío exige una orden adjunta pero **no** requiere completar la evaluación, medidas ni fotos del pie. La revisión es solo lectura/aclaración; no libera fabricación. La vista del paciente no obtiene catálogo interno ni un importe definitivo. La auditoría privada conserva transiciones, no contenido de documentos.
+- Nueva interfaz recepcion.html, recepcion.css, recepcion.js, recepcion.rules.js: inicio de sesión del piloto, autorización por membresía, captura de archivo ficticio con vista previa, recuperación de borrador, seguimiento de estado, vista de profesional asignado y apertura autenticada de archivos. Sesión en memoria; no se guardan documentos ni credenciales en localStorage/IndexedDB. No hay alta pública ni OCR automático, ni integración con pasarela.
+- Demostración adicional pruebas/receta.html, aislada y sin comunicación con backend, sin campos de datos personales, sin selección de archivos, precio ficticio explícito. Permite probar recorrido con orden desde teléfono: enviar ejemplo, validar o pedir aclaración, mostrar referencia de demostración o tarifa nacional pendiente. Se agregó únicamente ese nuevo archivo a la rama pública, sin sustituir el sitio comercial ni exponer el portal autenticado de desarrollo.
+- 58 pruebas unitarias aprobadas. Prueba SQL transaccional tests/early-prescription-and-intake-positive.sql: envío de receta sin ficha técnica, nombres correctos de 23 adjuntos simulados en las dos modalidades completas, revisión asignada, aislamiento de otro paciente y otro revisor, bloqueo de sesión anónima, falta de receta, inmutabilidad y auditoría. La prueba usa metadatos sintéticos, no bytes físicos de un archivo; rollback. Aún no verifica la API de almacenamiento real.
+- Conteos finales: 19 perfiles, 5 casos históricos. Cero miembros y expedientes del piloto, cero solicitudes tempranas y cero objetos nuevos. 60 referencias, cero publicadas, 0 leads. Sin modificación de registros históricos. No se usó la clave OpenAI ni se iniciaron cargos, publicidad, suscripciones ni pagos.
+
+## Matriz de cierre
+| Componente | Estado comprobado | Falta concreta para piloto integral |
+|---|---|---|
+| Landing comercial y contactos | Publicada; ambas modalidades | Confirmar teléfonos, atención, horario y respuesta comercial real |
+| Recepción temprana de orden | Backend real + pantalla en rama de desarrollo | Probar login, subida/consulta de bytes con JWT, red móvil, recuperación y validación desde navegador; cuentas estrictamente de prueba |
+| Reconocimiento de orden | Coincidencia interna de indicación estructurada; 32 escenarios de catálogo y 22 de ambigüedad verificados antes | Conectar lectura de foto/PDF con validación profesional, tratamiento de datos, exactitud de OCR, errores y límites. No diagnosticar ni inferir indicaciones. |
+| Catálogo de referencia | 60 registros independientes de Bsale, permisos internos; no publicados | Aprobar precios finales nacionales, impuestos, despacho, vigencia, SKU/versión por cotización |
+| Guía de captura con/sin orden | Módulos originales recuperados + guía visual y reglas; backend técnico aislado | Conectar guía a sesión/API privada, prueba de cámara en móvil, calibración, validación antropométrica y decisiones clínicas; con orden, solo captura necesaria antes de fabricar |
+| Ficha profesional | Estado de evaluación en backend y módulos previos de demostración | Conectar documentos tempranos y expediente sin duplicar datos, asignación/revisión reales |
+| Pago y embudo | Tablero de consultas, registro/conciliación manual de monto; sin cobro | Enlazar pedido/quote aceptada, comprobar transferencia, devolución/ajustes; no utilizar Bsale como fuente futura obligatoria |
+| Laboratorio y fabricación | Motor y flujo de demo local recuperados (reglas) | Conectar a orden aprobada del servidor, control de medidas, diseño, unidad/par, QA, trazabilidad, prueba de salida de producción |
+| Despacho y reembolso | Módulos históricos/demostración | Tarifa, dirección privada, guía, seguimiento, documento tributario autorizado; confirmar cobertura/requisitos sin prometer reembolso |
+| Agenda y ficha administrativa | Alternativa Bsale por evaluar | Integrar después de primer piloto; validar emisión tributaria y preservar continuidad antes de cancelar |
+| Seguridad/privacidad | Nuevas tablas aisladas, pruebas SQL positivas y negativas | Auditoría histórica, permisos/roles, Storage real, revocación de participante/token, protección contraseñas, retención/borrado previsto para producción, respaldo y recuperación. Advisories históricos siguen presentes. |
+| Navegador | Sintaxis y recursos verificados; demo separado | Probar portal autenticado con navegador y móvil, no disponible Chromium local. |
+
+## Primer piloto interno — aceptación obligatoria
+**Solo datos inventados.** No desplegar el portal clínico para pacientes todavía. Mantener la matrícula del piloto cerrada hasta preparar cuentas sintéticas; no usar credenciales/API de terceros en frontend.
+1. Solicitud con receta ficticia: adjuntar documento, recuperar al fallar conexión, lectura por revisor, verificar otro usuario denegado, consulta de referencia, precio nacional pendiente.
+2. Orden ilegible y variantes ambiguas: solicitar nueva orden y no mostrar un monto estimado por suposición.
+3. Sin receta: realizar flujo de captura guiada, revisar longitud/anchura con referencia de escala y video; excluir alertas; revisión profesional.
+4. Cotización formal con versión del catálogo, conciliación ficticia, fabricación de muestra en laboratorio, control de calidad, despacho simulado y entrega.
+5. Revisar sesión expirada, acceso cruzado por API/Storage, envío repetido, red inestable, recuperación, ausencia de cobro, trazabilidad de datos y métricas.
+6. Validar criterios técnicos, consentimiento, seguridad e información comercial con Rogers Lazo antes de enrolar personas reales. No se cambia el negocio de Sociedad ni se cancela Bsale mientras falte solución tributaria/operativa.
+
+## Restricciones aún abiertas
+No se ha probado la carga real de archivos binarios ni el login con una cuenta de piloto efectiva; los metadatos de Storage transaccionales no equivalen a archivos. No se ha validado la exactitud biomecánica ni se ha emitido cotización a un paciente. El navegador local no está instalado. El historial presenta avisos de sesiones anónimas, función staff y contraseñas filtradas; los dos registros privados sin políticas públicas son denegación intencional. No constituye certificación de seguridad o autorización clínica.

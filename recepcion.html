@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es-CL"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>ASTOR Remote Clinic | Recepción de receta (piloto)</title>
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="recepcion.css"></head>
+<body>
+<header><div class="shell top"><a class="brand" href="remote.html"><img src="icon.svg" alt=""><span>ASTOR <small>Remote Clinic</small></span></a><button id="logout" hidden>Cerrar sesión</button></div></header>
+<main class="shell">
+<div class="notice"><strong>Prueba interna por invitación</strong> Usa únicamente órdenes ficticias, sin nombres, RUT, diagnósticos ni fotos de pacientes reales. No emite cotizaciones definitivas ni realiza cobros.</div>
+<section id="login" class="card login"><div><p class="eyebrow">Atención con orden médica</p><h1>Comienza con tu receta.</h1><p>No necesitas completar las medidas de tus pies para enviar una orden de prueba al equipo.</p></div><form id="signin"><label>Correo de prueba<input type="email" name="email" required autocomplete="username"></label><label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label><button class="primary">Ingresar al piloto</button></form></section>
+<p id="status" role="status" aria-live="polite"></p>
+<section id="portal" hidden>
+<div class="heading"><div><p class="eyebrow" id="roleLabel"></p><h1 id="portalTitle"></h1></div><button id="refresh">Actualizar</button></div>
+<div id="patient" hidden>
+ <section class="card"><h2>1. Adjunta la orden de prueba</h2><p>Procura que se vea completa, con buena iluminación, sin cortes ni sombras. Para este piloto utiliza un archivo ficticio.</p>
+ <form id="uploadForm">
+  <label>Sede de referencia<select id="site" required><option value="">Selecciona</option><option value="arica">Arica</option><option value="iquique">Iquique</option><option value="national">Otra región (tarifa por confirmar)</option></select></label>
+  <label class="drop">Documento de prueba<input id="file" type="file" accept="image/jpeg,image/png,application/pdf" required><span>JPG, PNG o PDF · máximo 10 MB</span></label>
+  <div id="localPreview" hidden><img id="previewImage" alt="Vista previa del documento de prueba"></div>
+  <label class="check"><input id="consent" type="checkbox" required> Confirmo que es un documento ficticio y que entiendo que esta prueba no genera una atención ni un cobro real.</label>
+  <button class="primary" id="send">Enviar orden de prueba</button>
+ </form><p class="subtle">Al finalizar quedará en revisión. Solo el titular y el profesional asignado pueden acceder al documento. La consulta del precio no sustituye la verificación técnica antes de fabricar.</p></section>
+ <section class="card"><h2>2. Estado de mis solicitudes</h2><div id="myRows"></div></section>
+</div>
+<div id="reviewer" hidden><section class="card"><h2>Órdenes asignadas</h2><p>Abre una orden de prueba; comprueba legibilidad e indicación. No marques una orden como leída sin verificarla.</p><div id="reviewRows"></div></section>
+ <section class="card" id="reviewPanel" hidden><h2>Revisión de documento</h2><p id="referenceLabel"></p><div id="reviewImageWrap" hidden><img id="reviewImage" alt="Documento de prueba recibido"></div><button id="download" hidden>Descargar PDF de prueba</button><label class="check"><input id="reviewConfirm" type="checkbox"> Confirmo que revisé el documento de prueba.</label><div class="actions"><button class="primary" id="read">Orden legible</button><button id="clarify">Solicitar nueva orden</button><button id="closeReview">Cerrar documento</button></div><p class="subtle">La marca «legible» confirma la lectura, no aprueba el tratamiento, un monto definitivo ni la fabricación. Para una indicación explícita, consulta el catálogo interno.</p><a href="gestion.html">Abrir cotizador de equipo (requiere rol de staff)</a></section>
+</div></section>
+</main>
+<footer class="shell">Centro Ortopédico ASTOR · Arica e Iquique</footer>
+<script src="supabase.config.js"></script><script src="recepcion.rules.js"></script><script src="recepcion.js"></script></body></html>
