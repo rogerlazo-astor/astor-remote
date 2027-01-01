@@ -1,7 +1,7 @@
 name: Verificar piloto ASTOR Remote
 on:
   pull_request:
-    branches: ['recovery/astor-remote-20261230']
+    branches: ['recovery/astor-remote-20261230', 'pilot/recepcion-segura-20270101']
   workflow_dispatch:
 jobs:
   verify:
@@ -16,3 +16,4 @@ jobs:
       - run: node --test tests/*.test.cjs tests/*.test.mjs
       - run: npm ci --prefix tests/intake-local
       - run: npm test --prefix tests/intake-local
+      - run: node tests/intake-local/test-quote.mjs
