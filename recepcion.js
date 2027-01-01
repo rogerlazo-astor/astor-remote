@@ -1,6 +1,7 @@
 (() => {
  'use strict';
- const $=id=>document.getElementById(id),cfg=window.ASTOR_CLOUD_CONFIG, rules=window.ASTOR_RECEPCION;
+ const $=id=>document.getElementById(id),rules=window.ASTOR_RECEPCION;
+ const cfg=rules.pilotConfig(window.ASTOR_RX_PILOT_CONFIG,location.origin);
  const {inspectFile,pathFor,canTransition,createPayload,types}=rules;
  const bucket='astor-rx-pilot',table='/rest/v1/astor_rx_requests',columns='id,owner_id,reviewer_id,site,extension,status,version,created_at';
  const labels={draft:'Borrador',submitted:'Recibida · pendiente de revisión',clarify:'Necesitamos una nueva orden de prueba',read:'Orden leída · cotización pendiente'};
@@ -13,10 +14,12 @@
  function closeReview(){clearOCR();if(reviewURL)URL.revokeObjectURL(reviewURL);reviewURL=null;active=null;reviewed=false;$('reviewImage').removeAttribute('src');$('reviewImageWrap').hidden=true;$('download').hidden=true;$('reviewPanel').hidden=true;$('reviewConfirm').checked=false;$('referenceLabel').textContent='';}
  function clearPreview(){if(localURL)URL.revokeObjectURL(localURL);localURL=null;$('previewImage').removeAttribute('src');$('localPreview').hidden=true;}
  function clearSession(msg='Sesión cerrada.'){epoch++;token=null;expiry=0;member=null;rows=[];clearTimeout(timer);closeReview();clearPreview();$('signin').reset();$('uploadForm').reset();$('myRows').replaceChildren();$('reviewRows').replaceChildren();$('portal').hidden=true;$('patient').hidden=true;$('reviewer').hidden=true;$('login').hidden=false;$('logout').hidden=true;setBusy(false);message(msg);}
+ if(!cfg){$('signin').querySelectorAll('input,button').forEach(x=>x.disabled=true);message('Piloto cerrado: falta configurar un entorno aislado. No se enviarán datos.');}
  function touch(){if(!token)return;clearTimeout(timer);timer=setTimeout(()=>clearSession('Sesión cerrada por inactividad.'),15*60*1000);}
  document.addEventListener('pointerdown',touch);document.addEventListener('keydown',touch);
  async function request(path,{method='GET',data,raw,auth=true,prefer,blob=false}={}){
-  if(!cfg?.supabaseUrl||!cfg?.publishableKey)throw Error('Servicio no configurado.');
+  if(!cfg)throw Error('Piloto cerrado: se requiere un entorno de prueba aislado.');
+  if(path.startsWith('/functions/')&&!cfg.allowOCR)throw Error('Reconocimiento automático desactivado en este piloto.');
   if(auth&&(!token||Date.now()>=expiry)){clearSession('Sesión vencida. Ingresa nuevamente.');throw Error('Sesión vencida.');}
   const stamp=epoch,headers={apikey:cfg.publishableKey};
   if(auth)headers.Authorization='Bearer '+token;
@@ -40,7 +43,7 @@
    member=m[0];$('login').hidden=true;$('portal').hidden=false;$('logout').hidden=false;$('patient').hidden=member.role!=='patient';$('reviewer').hidden=member.role!=='reviewer';$('roleLabel').textContent=member.role==='patient'?'Paciente de prueba':'Profesional de prueba';$('portalTitle').textContent=member.role==='patient'?'Cotiza con tu orden':'Recepción de órdenes';touch();await load();message('Acceso autorizado.');
   }catch(err){clearSession(err.message);}
  });});
- $('logout').addEventListener('click',async()=>{const old=token;clearSession();if(old)try{await fetch(cfg.supabaseUrl+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+old},cache:'no-store'});}catch{}});
+ $('logout').addEventListener('click',async()=>{const old=token;clearSession();if(old&&cfg)try{await fetch(cfg.supabaseUrl+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+old},cache:'no-store'});}catch{}});
  async function load(){const result=await request(table+'?select='+columns+'&order=created_at.desc&limit=100');if(!Array.isArray(result))throw Error('No se pudieron consultar las solicitudes.');rows=result;render();}
  $('refresh').addEventListener('click',()=>run(async()=>{closeReview();await load();message('Solicitudes actualizadas.');}));
  function render(){
@@ -89,12 +92,13 @@
   reviewURL=URL.createObjectURL(file);active=row;$('referenceLabel').textContent='Orden '+row.id.slice(0,8)+' · '+(sites[row.site]||'Sede por confirmar');
   if(meta.mime.startsWith('image/')){$('reviewImage').src=reviewURL;$('reviewImageWrap').hidden=false;reviewed=true;}
   else {$('download').hidden=false;}
-  $('reviewPanel').hidden=false;$('ocrPanel').hidden=row.status!=='submitted';$('reviewConfirm').disabled=row.status!=='submitted';$('read').hidden=row.status!=='submitted';$('clarify').hidden=row.status!=='submitted';message('Documento disponible para revisión.');$('reviewPanel').scrollIntoView({behavior:'smooth',block:'start'});
+  $('reviewPanel').hidden=false;$('ocrPanel').hidden=row.status!=='submitted'||!cfg?.allowOCR;$('reviewConfirm').disabled=row.status!=='submitted';$('read').hidden=row.status!=='submitted';$('clarify').hidden=row.status!=='submitted';message('Documento disponible para revisión.');$('reviewPanel').scrollIntoView({behavior:'smooth',block:'start'});
  }
  $('download').addEventListener('click',()=>{if(!reviewURL||!active||!member)return;const a=document.createElement('a');a.href=reviewURL;a.download='orden-prueba.pdf';a.click();reviewed=true;});
  $('closeReview').addEventListener('click',closeReview);
  for(const [id,to] of [['read','read'],['clarify','clarify']])$(id).addEventListener('click',()=>run(async()=>{if(!active||!reviewed||!$('reviewConfirm').checked)throw Error('Abre y verifica el documento antes de registrar la revisión.');await transition(active,to);closeReview();await load();message('Revisión registrada. No autoriza cobros ni fabricación.');}));
  $('ocr').addEventListener('click',()=>run(async()=>{
+  if(!cfg?.allowOCR)throw Error('El reconocimiento automático está desactivado en el piloto.');
   if(!active||active.status!=='submitted')throw Error('Orden no disponible.');
   ocrPending=null;$('ocrConfirmWrap').hidden=true;$('ocrConfirm').checked=false;$('ocrQuote').hidden=true;$('ocrQuoteInfo').textContent='';$('ocrInfo').textContent='Leyendo orden ficticia…';
   try{const b=await request('/functions/v1/astor-ocr-pilot',{method:'POST',data:{requestId:active.id}});if(b?.source!=='openai')throw Error('Respuesta de IA no confirmada.');

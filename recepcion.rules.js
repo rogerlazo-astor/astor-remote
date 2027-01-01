@@ -14,9 +14,18 @@
   return row.owner_id+'/'+row.id+'/orden.'+row.extension;
  }
  function canTransition(role,from,to){return role==='patient'&&from==='draft'&&to==='submitted'||role==='reviewer'&&from==='submitted'&&['read','clarify'].includes(to);}
+ // Pilot must use an explicitly isolated backend. Never inherit cloud sync configuration.
+ function pilotConfig(config,origin){
+  if(config?.enabled!==true||config?.mode!=='synthetic-staging'||config?.allowedOrigin!==origin)return null;
+  let url;try{url=new URL(config.supabaseUrl);}catch{return null;}
+  const production='aimtrvetnzlomcnddumf';
+  if(url.protocol!=='https:'||url.pathname!=='/'||url.search||url.hash||url.username||url.password||url.port||!/^([a-z0-9]{20})[.]supabase[.]co$/.test(url.hostname)||url.hostname===production+'.supabase.co')return null;
+  if(typeof config.publishableKey!=='string'||!config.publishableKey.startsWith('sb_publishable_')||config.publishableKey.length<20)return null;
+  return {supabaseUrl:url.origin,publishableKey:config.publishableKey,allowOCR:config.allowOCR===true};
+ }
  function createPayload(member,site,extension,consent){
   if(member?.role!=='patient'||!member.active||!uuid(member.reviewer_id)||!['arica','iquique','national'].includes(site)||!Object.values(types).includes(extension)||consent!==true)throw Error('Completa la sede y confirma que usarás un documento ficticio.');
   return {reviewer_id:member.reviewer_id,site,extension,consent_version:'synthetic-pilot-v1'};
  }
- return {types,max,inspectFile,pathFor,canTransition,createPayload};
+ return {types,max,inspectFile,pathFor,canTransition,createPayload,pilotConfig};
 });
