@@ -30,3 +30,9 @@ test('receta: consentimiento de prueba y participante activo, sin datos sensible
  assert.deepEqual(createPayload(m,'arica','pdf',true),{reviewer_id:row.owner_id,site:'arica',extension:'pdf',consent_version:'synthetic-pilot-v1'});
  for(const bad of [[m,'arica','pdf',false],[{...m,active:false},'arica','pdf',true],[{...m,role:'reviewer'},'arica','pdf',true],[m,'unknown','pdf',true]])assert.throws(()=>createPayload(...bad));
 });
+const {pilotConfig}=require('../recepcion.rules.js');
+test('recepción exige configuración explícita de staging, no usa la nube histórica ni producción',()=>{
+ const origin='https://preview.example.invalid', cfg={enabled:true,mode:'synthetic-staging',allowedOrigin:origin,supabaseUrl:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co',publishableKey:'sb_publishable_FAKE_FIXTURE_1234',allowOCR:false};
+ assert.deepEqual(pilotConfig(cfg,origin),{supabaseUrl:cfg.supabaseUrl,publishableKey:cfg.publishableKey,allowOCR:false});
+ for(const c of [null,{}, {...cfg,enabled:false},{...cfg,mode:'production'},{...cfg,allowedOrigin:'https://other.example.invalid'},{...cfg,supabaseUrl:'https://aimtrvetnzlomcnddumf.supabase.co'},{...cfg,supabaseUrl:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co/other'},{...cfg,supabaseUrl:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co?foo=true'},{...cfg,supabaseUrl:'http://aaaaaaaaaaaaaaaaaaaa.supabase.co'},{...cfg,supabaseUrl:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co.evil.invalid'},{...cfg,publishableKey:'sb_secret_FAKE_FIXTURE_12345'}])assert.equal(pilotConfig(c,origin),null);
+});
