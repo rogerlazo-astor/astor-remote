@@ -5,10 +5,11 @@ const names={quoted:'Cotizado',reviewed:'Revisado (ficticio)',accepted:'Aceptado
 const actionNames={review:'revisión de medidas',accept:'aceptación',pay:'conciliación de abono',release:'recepción en laboratorio',manufacture:'lote de fabricación',qa:'control de calidad',docs:'paquete documental',handover:'salida',receive:'confirmación de entrega'};
 const actionBy={quoted:['review','reviewer'],reviewed:['accept','reviewer'],accepted:['pay','cashier'],paid:['release','lab'],released:['manufacture','lab'],manufacturing:['qa','qa'],qa_passed:['docs','dispatch'],docs_ready:['handover','dispatch'],dispatched:['receive','dispatch'],handed_over:['receive','dispatch']};
 const clp=new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0});
-let token=null,expiry=0,epoch=0,busy=false,context=null,orders=[],selected=null,timer;
+let token=null,expiry=0,epoch=0,busy=false,context=null,orders=[],selected=null,timer,proofUrls=[];
+function clearProof(){for(const u of proofUrls)URL.revokeObjectURL(u);proofUrls=[];}
 const el=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
 const say=(text,error=false)=>{$('status').textContent=text;$('status').classList.toggle('error',error)};
-function clear(){epoch++;token=null;expiry=0;context=null;orders=[];selected=null;clearTimeout(timer);$('orders').replaceChildren();$('actionPanel').replaceChildren();$('detail').hidden=true;$('portal').hidden=true;$('login').hidden=false;$('logout').hidden=true;$('signin').reset();busy=false;for(const x of $('signin').querySelectorAll('input,button'))x.disabled=!cfg;}
+function clear(){clearProof();epoch++;token=null;expiry=0;context=null;orders=[];selected=null;clearTimeout(timer);$('orders').replaceChildren();$('actionPanel').replaceChildren();$('detail').hidden=true;$('portal').hidden=true;$('login').hidden=false;$('logout').hidden=true;$('signin').reset();busy=false;for(const x of $('signin').querySelectorAll('input,button'))x.disabled=!cfg;}
 function touch(){if(token){clearTimeout(timer);timer=setTimeout(()=>{clear();say('Sesión cerrada por inactividad.')},15*60*1000)}}
 document.addEventListener('pointerdown',touch);document.addEventListener('keydown',touch);
 async function request(path,{auth=true,data}={}){
@@ -19,6 +20,21 @@ async function request(path,{auth=true,data}={}){
  if(!r.ok){if(r.status===401&&auth)clear();throw Error('Operación bloqueada o versión desactualizada. Actualiza y revisa el estado.');}return body;
 }
 const rpc=(name,data={})=>request('/rest/v1/rpc/astor_order_pilot_'+name,{data});
+const mrpc=(name,data={})=>request('/rest/v1/rpc/astor_measure_pilot_'+name,{data});
+async function showProof(o,panel){
+ const stamp=epoch,v=await mrpc('read',{p_id:o.id}),e=v.evidence;
+ if(v.orderVersion!==o.version||!e?.id||!(o.status==='quoted'?e.state==='submitted':e.state==='verified')||!e.filesPresent)throw Error('Falta evidencia vigente y completa de medición.');
+ const grid=el('div','','measure-proof-grid');
+ for(const side of ['left','right']){
+  if(!token||Date.now()>=expiry)throw Error('Sesión vencida.');const path=e[side+'Path'];if(!/^[-a-f0-9]{36}\/[-a-f0-9]{36}\/(left|right)[.](png|jpg)$/.test(path)||!path.startsWith(o.id+'/'))throw Error('Ruta de evidencia inválida.');
+  const res=await fetch(cfg.supabaseUrl+'/storage/v1/object/authenticated/astor-measure-pilot/'+path,{headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+token},cache:'no-store',referrerPolicy:'no-referrer'});if(stamp!==epoch||!res.ok)throw Error('No se pudo recuperar el original privado.');
+  const b=await res.blob(),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))].map(v=>v.toString(16).padStart(2,'0')).join('');
+  if(hash!==e[side+'Sha'])throw Error('El archivo original no coincide con el hash.');
+  const div=el('div',''),img=document.createElement('img');img.alt=(side==='left'?'Izquierdo':'Derecho')+' · patrón ficticio';const u=URL.createObjectURL(b);proofUrls.push(u);img.src=u;await img.decode();if(stamp!==epoch)throw Error('Sesión cambió.');
+  const est=e.estimates[side];div.append(img,el('p',(side==='left'?'Izquierdo':'Derecho')+' · revisión '+e.revision+' · '+est.lengthCm.toFixed(1)+' × '+est.widthCm.toFixed(1)+' cm, estimación. Hash verificado.'));grid.append(div);
+ }
+ panel.append(grid);return e;
+}
 async function run(fn){if(busy)return;busy=true;const stamp=epoch;try{await fn()}catch(e){if(stamp===epoch)say(e.message,true)}finally{if(stamp===epoch)busy=false}}
 if(!cfg){clear();say('Piloto cerrado: sin entorno aislado no se enviarán datos.');}
 $('signin').addEventListener('submit',ev=>{ev.preventDefault();run(async()=>{const f=$('signin'),email=f.elements.email.value.trim(),password=f.elements.password.value;f.elements.password.value='';let t;
@@ -50,12 +66,14 @@ function chileDate(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
 function ref(o,type){return 'TEST-'+type+'-'+o.id.slice(0,8).toUpperCase()+'-'+o.version}
 function fields(form,label,name,{type='text',value='',required=true}={}){const l=el('label',label),i=document.createElement('input');i.name=name;i.type=type;i.required=required;i.value=value;if(type==='number')i.step='any';l.append(i);form.append(l);return i;}
 function checkbox(form,label,name){const l=el('label',label,'check'),i=document.createElement('input');i.type='checkbox';i.name=name;l.prepend(i);form.append(l);return i;}
-function actionForm(o){
- const panel=$('actionPanel');panel.replaceChildren();if(o.status==='held'){panel.append(el('p','Pedido bloqueado. No se realizan devoluciones ni reanudaciones automáticas.','hold'));return;}
+async function actionForm(o){
+ clearProof();const panel=$('actionPanel');panel.replaceChildren();if(o.status==='held'){panel.append(el('p','Pedido bloqueado. No se realizan devoluciones ni reanudaciones automáticas.','hold'));return;}
  const a=actionBy[o.status],assigned=a&&o[a[1]==='dispatch'?'dispatch_id':a[1]+'_id']===context.actor&&context.roles.includes(a[1]);
  if(assigned){
   const action=a[0],form=el('form','','action-form');form.append(el('h3','Registrar '+actionNames[action]+' (solo prueba)'));
-  if(action==='review'){for(const [k,label,val] of [['leftL','Largo izquierdo cm','25'],['leftW','Ancho izquierdo cm','9'],['rightL','Largo derecho cm','25.2'],['rightW','Ancho derecho cm','9.1']])fields(form,label,k,{type:'number',value:val});fields(form,'Fuente izquierda TEST','leftSource',{value:ref(o,'LEFT')});fields(form,'Fuente derecha TEST','rightSource',{value:ref(o,'RIGHT')});}
+  let proof=null;if(action==='review'||action==='release'){try{proof=await showProof(o,panel);}catch(e){clearProof();panel.append(el('p',e.message+' Actualiza después de recibir los dos originales.','hold'));return;}}
+  if(action==='review'){form.append(el('p','Registra mediciones independientes contrastadas; no copies automáticamente las estimaciones.'));for(const [k,label] of [['leftL','Largo izquierdo cm'],['leftW','Ancho izquierdo cm'],['rightL','Largo derecho cm'],['rightW','Ancho derecho cm']])fields(form,label,k,{type:'number'});fields(form,'Fuente independiente izquierda TEST','leftSource');fields(form,'Fuente independiente derecha TEST','rightSource');}
+
   if(action==='pay'){fields(form,'Cuenta de prueba','account',{value:'TEST-ACCOUNT'});fields(form,'Operación conciliada de prueba','transaction',{value:ref(o,'PAY')});fields(form,'Monto íntegro CLP de prueba','amount',{type:'number',value:String(o.quote.totalCLP)});checkbox(form,'Verifiqué el abono ficticio contra el patrón bancario','bank');}
   if(action==='qa'){for(const [k,label] of [['identity','Identidad de lote/caso'],['dimensions','Dimensiones contrastadas'],['finish','Terminación conforme'],['packaging','Embalaje conforme']])checkbox(form,label,k);}
   const final=checkbox(form,'Confirmo que es una prueba sintética y revisé este paso','confirmed');final.required=true;const submit=el('button','Registrar '+actionNames[action],'primary');submit.type='submit';form.append(submit);
@@ -72,13 +90,13 @@ function actionForm(o){
     case 'handover':p=o.delivery_mode==='shipping'?{carrier:o.carrier,trackingRef:ref(o,'TRACK'),date:day}:{pickupRef:ref(o,'PICK'),date:day};break;
     case 'receive':p={receiptRef:ref(o,'RECEIVED'),date:day};break;
    }
-   await rpc('transition',{p_id:o.id,p_version:o.version,p_action:action,p});await load();say('Paso de prueba registrado. No se realizó ninguna operación real.');
+   if(action==='review'){await mrpc('review',{p_id:o.id,p_version:o.version,p_evidence:proof.id,p_left_sha:proof.leftSha,p_right_sha:proof.rightSha,p_left:p.left,p_right:p.right});}else if(action==='release'){await mrpc('release',{p_id:o.id,p_version:o.version,p_evidence:proof.id,p_left_sha:proof.leftSha,p_right_sha:proof.rightSha,p_receipt:p.receiptRef});}else await rpc('transition',{p_id:o.id,p_version:o.version,p_action:action,p});await load();say('Paso de prueba registrado. No se realizó ninguna operación real.');
   })});panel.append(form);
  }else panel.append(el('p','Siguiente paso: '+(a?a[1]:'ninguno')+'. Actualiza después de que el operador asignado lo complete.','subtle'));
  if(context.roles.includes('admin')&&!['delivered','held'].includes(o.status)){const b=el('button','Bloquear incidencia de prueba');b.addEventListener('click',()=>run(async()=>{await rpc('transition',{p_id:o.id,p_version:o.version,p_action:'hold',p:{reasonRef:ref(o,'HOLD')}});await load();say('Pedido bloqueado; no es un reembolso.')}));panel.append(b);}
 }
 async function openOrder(){const o=await rpc('read',{p_id:selected});$('detail').hidden=false;$('orderTitle').textContent='Pedido '+o.id.slice(0,8)+' · '+names[o.status];$('orderSummary').textContent=(o.delivery_mode==='pickup'?'Retiro':'Despacho')+' · Artículo '+clp.format(o.quote.priceCLP)+' · Flete '+clp.format(o.quote.freightCLP)+' · Total '+clp.format(o.quote.totalCLP)+' (ficticio)';
  const t=$('trace');t.replaceChildren();const current=stages.indexOf(['dispatched','handed_over'].includes(o.status)?'handover':o.status);for(let i=0;i<stages.length;i++)t.append(el('li',names[stages[i]],i===current?'current':i<current?'done':''));
- actionForm(o);$('detail').scrollIntoView({block:'nearest'});
+ await actionForm(o);$('detail').scrollIntoView({block:'nearest'});
 }
 })();
