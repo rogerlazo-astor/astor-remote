@@ -3,3 +3,5 @@
 .catalog{margin-top:20px}.catalogFilters{display:grid;grid-template-columns:minmax(150px,220px) 1fr;gap:16px}.catalog-row{border-top:1px solid #dbe6e2;padding:15px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}.catalog-row p{margin:4px 0;font-size:.9rem;overflow-wrap:anywhere}.catalog-row strong{font-size:1.1rem;white-space:nowrap}.catalog-row small{color:#52676e;display:block;overflow-wrap:anywhere}.catalog-row .price{color:#0b6858;text-align:right}.catalog-row .price small{font-size:.75rem;color:#52676e}@media(max-width:560px){.catalogFilters{grid-template-columns:1fr;gap:0}.catalog-row{grid-template-columns:1fr;gap:5px}.catalog-row .price{text-align:left}}
 
 .rx-result{padding:16px;margin:16px 0;border-radius:12px;background:#edf7f3;border:1px solid #c3e1d5;overflow-wrap:anywhere}.rx-result.review{background:#fff8ee;border-color:#e5cba2}.rx-result h3{margin:0 0 8px}.rx-result strong{display:block;font-size:1.7rem;color:#0b6858;margin:6px 0}.rx-result p{margin:6px 0}.rx-result small{color:#52676e}
+
+.pilot-order-link{color:inherit;font-size:.8rem;text-decoration:underline}

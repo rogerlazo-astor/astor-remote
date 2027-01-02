@@ -44,7 +44,7 @@ const sameBytes=(a,b)=>createHash('sha256').update(a).digest('hex')===createHash
 try{
  const version=(await q('show server_version')).rows[0].server_version;check(version.startsWith('17.'),'PostgreSQL real v17 (no PGlite)');
  await q(readFileSync(new URL('tests/full-stack/bootstrap.sql',root),'utf8'));
- for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql']){
+ for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql']){
   await q(readFileSync(new URL(f,root),'utf8'));console.log('MIGRATION LOCAL',f);
  }
  await q("notify pgrst, 'reload schema'");
@@ -142,7 +142,7 @@ try{
   }
   const file=resolve(siteRoot,'.'+pathname);if(!file.startsWith(siteRoot)||!existsSync(file)||!statSync(file).isFile()){response.writeHead(404);response.end();return;}
   response.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
-  if(pathname==='/recepcion.html')response.end(readFileSync(file,'utf8').replace('connect-src https://*.supabase.co;','connect-src http://127.0.0.1:54321;'));
+  if(['/recepcion.html','/pedido-equipo.html'].includes(pathname))response.end(readFileSync(file,'utf8').replace('connect-src https://*.supabase.co;','connect-src http://127.0.0.1:54321;'));
   else response.end(readFileSync(file));
  });
  await new Promise(r=>web.listen(0,'127.0.0.1',r));const webOrigin='http://127.0.0.1:'+web.address().port;
@@ -163,6 +163,31 @@ try{
   await page.locator('#reviewConfirm').check();await page.locator('#read').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Revisión registrada.'));
   check(await page.locator('#reviewRows').getByText('Orden leída · cotización pendiente').count()===2,'Interfaz profesional: imagen mostrada y revisión por Auth/Storage/REST reales');
   await page.locator('#logout').click();assert.equal(await page.locator('#reviewRows .row').count(),0);check(true,'Interfaz cierra sesión y limpia estado/documento');
+  // Restore ONLY the synthetic lab actor for the separate staff UI scenario.
+  await q("update astor_order_private.operators set active=true where user_id=$1 and role='lab'",[users.lab]);
+  await page.goto(webOrigin+'/pedido-equipo.html');
+  await loginUI('reviewer');
+  const candidate=await page.locator('#rx option:not([value=""])').all();assert.equal(candidate.length,1);
+  const rxId=await candidate[0].getAttribute('value');
+  await page.locator('#rx').selectOption(rxId);
+  for(const role of ['cashier','lab','qa','dispatch'])await page.locator('#'+role).selectOption(users[role]);
+  await page.locator('#rxConfirmed').check();await page.locator('#create button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#orderTitle').textContent.includes('Cotizado'));
+  const orderId=(await q('select id from astor_order_private.orders where rx_id=$1',[rxId])).rows[0].id;const prefix=orderId.slice(0,8);
+  const nextUI=async(expected,checks=[])=>{
+   for(const k of [...checks,'confirmed'])await page.locator('#actionPanel input[name="'+k+'"]').check();
+   await page.locator('#actionPanel form button[type=submit]').click();await page.waitForFunction(t=>document.querySelector('#orderTitle').textContent.includes(t),expected);
+  };
+  await nextUI('Revisado (ficticio)');await nextUI('Aceptado');
+  const switchUI=async role=>{await page.locator('#logout').click();await loginUI(role);const item=page.locator('#orders .queue-order').filter({hasText:'Pedido '+prefix});assert.equal(await item.count(),1,role+' vista asignada');await item.getByRole('button',{name:'Abrir'}).click();await page.locator('#detail').waitFor({state:'visible'});};
+  await switchUI('cashier');await nextUI('Pago conciliado',['bank']);
+  await switchUI('lab');await nextUI('Liberado');await nextUI('Fabricación de prueba');
+  await switchUI('qa');await nextUI('QA conforme',['identity','dimensions','finish','packaging']);
+  await switchUI('dispatch');await nextUI('Documentos preparados');await nextUI('Retirado');await nextUI('Entrega confirmada');
+  const actual=(await q('select status,version,documents from astor_order_private.orders where id=$1',[orderId])).rows[0];check(actual.status==='delivered'&&Number(actual.version)===10&&actual.documents.mode==='synthetic_not_dte','Interfaz de equipo: cinco roles y recorrido completo a entrega, respaldado en Postgres');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));check(true,'Portal de pedidos se adapta a pantalla móvil');
+  await page.locator('#logout').click();await page.locator('[name=email]').fill('astor-ci-patient@example.com');await page.locator('[name=password]').fill(pass);await page.locator('#signin button').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Operación bloqueada'));assert(!(await page.locator('#portal').isVisible()));check(true,'Paciente real autenticado no puede entrar al panel de pedidos');
   assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);check(true,'Navegador no llamó a producción, OCR ni a servicios externos');
  }finally{await browser.close();web.close();}
  check((await q("select count(*)::int n from storage.objects where bucket_id='astor-rx-pilot'")).rows[0].n===3,'Recepción UI agregó exclusivamente el tercer archivo sintético local');
