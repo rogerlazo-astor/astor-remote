@@ -1,0 +1,26 @@
+name: ASTOR respaldo integral sintético
+on:
+  pull_request:
+    branches: ['pilot/documento-externo-20270102']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  encrypted-full-recovery:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ASTOR_LOCAL_TEST_ACK: isolated-synthetic
+      ASTOR_RECOVERY_SCOPE: full
+      SUPABASE_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/full-recovery-crypto.test.mjs
+      - name: Restore whole synthetic dataset to fresh closed stack
+        run: CHROMIUM_PATH="$(command -v google-chrome)" bash scripts/run-private-pilot-checks.sh
