@@ -1,0 +1,24 @@
+name: ASTOR piloto interactivo local
+on:
+  pull_request:
+    branches: ['pilot/entrenamiento-20270102']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interactive-smoke:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ASTOR_LOCAL_TEST_ACK: isolated-synthetic
+      SUPABASE_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Local network and interactive application smoke
+        run: CHROMIUM_PATH="$(command -v google-chrome)" bash scripts/start-private-pilot-demo.sh --smoke
