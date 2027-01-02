@@ -89,6 +89,18 @@ async function actionForm(o){
   if(action==='review'){form.append(el('p','Registra mediciones independientes contrastadas; no copies automáticamente las estimaciones.'));for(const [k,label] of [['leftL','Largo izquierdo cm'],['leftW','Ancho izquierdo cm'],['rightL','Largo derecho cm'],['rightW','Ancho derecho cm']])fields(form,label,k,{type:'number'});fields(form,'Fuente independiente izquierda TEST','leftSource');fields(form,'Fuente independiente derecha TEST','rightSource');}
 
   if(action==='pay'){fields(form,'Cuenta de prueba','account',{value:'TEST-ACCOUNT'});fields(form,'Operación conciliada de prueba','transaction',{value:ref(o,'PAY')});fields(form,'Monto íntegro CLP de prueba','amount',{type:'number',value:String(o.quote.totalCLP)});checkbox(form,'Verifiqué el abono ficticio contra el patrón bancario','bank');}
+  if(action==='docs'){
+   form.append(el('p','Solo registra los datos de un documento EXTERNO FICTICIO ya emitido. No se conecta a Bsale, SII ni otro emisor; no genera DTE.'));
+   for(const [name,label,options] of [
+    ['provider','Sistema emisor de prueba',[['TEST-BSALE','Bsale (simulación)'],['TEST-SII','SII (simulación)'],['TEST-OTHER','Otro (simulación)']]],
+    ['documentType','Tipo de documento de prueba',o.quote.taxTreatment==='included'?[['TEST-BOLETA-AFECTA','Boleta afecta (simulación)'],['TEST-FACTURA-AFECTA','Factura afecta (simulación)']]:[['TEST-BOLETA-EXENTA','Boleta exenta (simulación)'],['TEST-FACTURA-EXENTA','Factura exenta (simulación)']]]]){
+    const l=el('label',label),i=document.createElement('select');i.name=name;i.required=true;i.add(new Option('Selecciona…',''));for(const [v,t] of options)i.add(new Option(t,v));l.append(i);form.append(l);
+   }
+   const folio=fields(form,'Referencia de folio ficticio (TEST-...)','documentRef');folio.pattern='TEST-[A-Z0-9][A-Z0-9_-]{1,79}';folio.maxLength=85;
+   fields(form,'Fecha indicada en el documento ficticio','issuedDate',{type:'date'});
+   const amt=fields(form,'Total indicado en el documento ficticio (CLP)','externalTotalCLP',{type:'number'});amt.min='1';amt.step='1';
+   checkbox(form,'Cotejé emisor ficticio, tipo, folio y monto contra el documento de prueba externo','documentChecked').required=true;
+  }
   if(action==='qa'){for(const [k,label] of [['identity','Identidad de lote/caso'],['dimensions','Dimensiones contrastadas'],['finish','Terminación conforme'],['packaging','Embalaje conforme']])checkbox(form,label,k);}
   const final=checkbox(form,'Confirmo que es una prueba sintética y revisé este paso','confirmed');final.required=true;const submit=el('button','Registrar '+actionNames[action],'primary');submit.type='submit';form.append(submit);
   form.addEventListener('submit',e=>{e.preventDefault();run(async()=>{const f=form.elements,day=chileDate();let p;
@@ -100,7 +112,7 @@ async function actionForm(o){
     case 'release':p={receiptRef:ref(o,'REC')};break;
     case 'manufacture':p={batchRef:ref(o,'BATCH')};break;
     case 'qa':{const keys=['identity','dimensions','finish','packaging'];p={qaRef:ref(o,'QA'),...Object.fromEntries(keys.map(k=>[k,f[k].checked])),result:keys.every(k=>f[k].checked)?'pass':'fail'};break;}
-    case 'docs':p={patientRef:o.patient_id,rxRef:o.rx_id,orderRef:o.id,issuerRef:'TEST-ISSUER',documentRef:ref(o,'DTE'),certificateRef:ref(o,'CERT'),transactionRef:o.payment?.transactionRef,sku:o.quote.sku,unit:o.quote.unit,quantity:1,priceCLP:o.quote.priceCLP,freightCLP:o.quote.freightCLP,totalCLP:o.quote.totalCLP};break;
+    case 'docs':if(!f.documentChecked.checked)throw Error('Coteja primero el documento ficticio externo.');p={patientRef:o.patient_id,rxRef:o.rx_id,orderRef:o.id,issuerRef:'TEST-ISSUER',documentRef:f.documentRef.value.trim(),provider:f.provider.value,documentType:f.documentType.value,issuedDate:f.issuedDate.value,externalTotalCLP:Number(f.externalTotalCLP.value),certificateRef:ref(o,'CERT'),transactionRef:o.payment?.transactionRef,sku:o.quote.sku,unit:o.quote.unit,quantity:1,priceCLP:o.quote.priceCLP,freightCLP:o.quote.freightCLP,totalCLP:o.quote.totalCLP};break;
     case 'handover':p=o.delivery_mode==='shipping'?{carrier:o.carrier,trackingRef:ref(o,'TRACK'),date:day}:{pickupRef:ref(o,'PICK'),date:day};break;
     case 'receive':p={receiptRef:ref(o,'RECEIVED'),date:day};break;
    }
@@ -120,6 +132,7 @@ async function actionForm(o){
 }
 async function openOrder(){const o=await rpc('read',{p_id:selected});$('detail').hidden=false;$('orderTitle').textContent='Pedido '+o.id.slice(0,8)+' · '+names[o.status];$('orderSummary').textContent=(o.delivery_mode==='pickup'?'Retiro':'Despacho')+' · Artículo '+clp.format(o.quote.priceCLP)+' · Flete '+clp.format(o.quote.freightCLP)+' · Total '+clp.format(o.quote.totalCLP)+' (ficticio)';
  const t=$('trace');t.replaceChildren();const current=stages.indexOf(['dispatched','handed_over'].includes(o.status)?'handover':o.status);for(let i=0;i<stages.length;i++)t.append(el('li',names[stages[i]],i===current?'current':i<current?'done':''));
+ if(o.documents?.capture==='manual_external_fixture')$('orderSummary').append(document.createTextNode(' · Documento externo ficticio: '+o.documents.provider+' / '+o.documents.documentType+' / '+o.documents.documentRef));
  await actionForm(o);$('detail').scrollIntoView({block:'nearest'});
 }
 })();

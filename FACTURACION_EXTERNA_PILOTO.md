@@ -1,0 +1,13 @@
+# Punto 13 — Referencia documental independiente del emisor
+
+**Candidato de pruebas aisladas, no emite DTE ni registra documentos reales.** El pedido se sigue desde la receta hasta entrega. En el piloto sintético, los datos de facturación se registran manualmente a partir de un documento externo de prueba ya emitido. El origen (Bsale, SII, otro) no tiene credenciales ni conexión a ningún servicio; únicamente es un campo de trazabilidad. No se generan solicitudes de emisión, folios ni pagos.
+
+## Comportamiento de prueba
+- Solo operador de despacho asignado, después de QA, confirma que cotejó documento ficticio; selecciona sistema y tipo, ingresa folio TEST, fecha y total observado. El emisor fijo TEST es común a las dos sedes.
+- El servidor rechaza importe distinto al pedido, tipo incompatible con tratamiento de la cotización sintética, fecha fuera del intervalo, emisor no permitido, referencias sin etiqueta TEST, duplicados y cambios de versión. Unicidad de emisor/tipo/folio, independiente de sede o plataforma. El certificado de muestra conserva su propia unicidad.
+- No se autoriza retiro antes de QA y documentación. El visor y el paquete de recuperación mantienen marca NO DTE y trazabilidad. Los montos son inventados y no implican cargos ni exenciones reales.
+- Para operación futura: conservar proveedor externo mientras sea necesario, usar un único emisor legal autorizado y conciliar documentos con pago y pedido. Luego, si procede, sustituir sistema de emisión sin cambiar el identificador del pedido. El operador autorizado de facturación deberá verificar DTE real, aceptación SII, correcciones/no duplicación y tratamiento por documento. Evaluaciones clínicas aparte de la venta si efectivamente se realizan, según requisitos aplicables. Los flujos de reajuste, notas de crédito, voucher/boleta y devoluciones reales requieren definición contable y pruebas. No se produce, firma ni transmite ningún DTE; las referencias reales permanecen prohibidas por esta rama.
+- Fuentes oficiales para la transición futura: [facturación gratuita SII](https://www.sii.cl/servicios_online/1039-1183.html), [e-Boleta](https://www.sii.cl/ayudas/apps/eboleta/index.html), [un solo sistema de boletas](https://www.sii.cl/preguntas_frecuentes/bol_electr_vtas_serv/001_380_7803.htm). No se cambia inscripción, certificado, sistema fiscal ni contrato.
+
+## Verificación
+Suite SQL aislada y visor de prueba, más CI de servicios locales y recorrido interactivo. Probar montos inválidos, proveedor alternativo sin conexión y el mismo folio con otro tipo, sin reutilizar el mismo certificado. Mantener el stack anfitrión y las credenciales aislados.

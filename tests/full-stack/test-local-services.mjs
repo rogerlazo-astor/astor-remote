@@ -209,7 +209,9 @@ try{
  oa=need(await step('lab',oa,'manufacture',{batchRef:'TEST-BATCH'}),'lote');
  oa=need(await step('qa',oa,'qa',{qaRef:'TEST-QA',identity:true,dimensions:true,finish:true,packaging:true,result:'pass'}),'QA');
  oa=need(await rpc('dispatch','astor_order_pilot_read',{p_id:oa.id}),'dispatch scoped');check(!('technical' in oa)&&!('accountRef' in oa.payment),'Despacho no recibe medidas/cuenta bancaria');
- const doc={patientRef:oa.patient_id,rxRef:oa.rx_id,orderRef:oa.id,issuerRef:'TEST-ISSUER',documentRef:'TEST-DTE',certificateRef:'TEST-CERT',transactionRef:oa.payment.transactionRef,sku:oa.quote.sku,unit:oa.quote.unit,quantity:1,priceCLP:oa.quote.priceCLP,freightCLP:oa.quote.freightCLP,totalCLP:oa.quote.totalCLP};
+ const doc={patientRef:oa.patient_id,rxRef:oa.rx_id,orderRef:oa.id,issuerRef:'TEST-ISSUER',documentRef:'TEST-DTE',provider:'TEST-BSALE',documentType:'TEST-BOLETA-AFECTA',issuedDate:day,externalTotalCLP:oa.quote.totalCLP,certificateRef:'TEST-CERT',transactionRef:oa.payment.transactionRef,sku:oa.quote.sku,unit:oa.quote.unit,quantity:1,priceCLP:oa.quote.priceCLP,freightCLP:oa.quote.freightCLP,totalCLP:oa.quote.totalCLP};
+ check(denied(await step('dispatch',oa,'docs',{...doc,externalTotalCLP:1})),'Documento externo con monto distinto bloqueado en API real');
+ check(denied(await step('dispatch',oa,'docs',{...doc,issuerRef:'TEST-SECOND-ISSUER'})),'No se cambia el emisor único de prueba entre sedes');
  oa=need(await step('dispatch',oa,'docs',doc),'documentos TEST');
  if(process.env.ASTOR_RECOVERY_EXPORT_DIR)await exportCase({db,orderId:oa.id,users,req,service,dir:process.env.ASTOR_RECOVERY_EXPORT_DIR});
  oa=need(await step('dispatch',oa,'handover',{pickupRef:'TEST-RETIRE',date:day}),'retiro');
@@ -328,8 +330,8 @@ try{
   check(!(await getGate()).accepting,'Administrador pausa desde interfaz con pedido ya abonado');
   await switchUI('lab');await nextUI('Liberado');await nextUI('Fabricación de prueba');
   await switchUI('qa');await nextUI('QA conforme',['identity','dimensions','finish','packaging']);
-  await switchUI('dispatch');await nextUI('Documentos preparados');await nextUI('Retirado');await nextUI('Entrega confirmada');
-  const actual=(await q('select status,version,documents from astor_order_private.orders where id=$1',[orderId])).rows[0];check(actual.status==='delivered'&&Number(actual.version)===12&&actual.documents.mode==='synthetic_not_dte','Interfaz de equipo: cinco roles y recorrido completo a entrega, respaldado en Postgres');
+  await switchUI('dispatch');await page.locator('#actionPanel select[name=provider]').selectOption('TEST-SII');await page.locator('#actionPanel select[name=documentType]').selectOption('TEST-FACTURA-AFECTA');await page.locator('#actionPanel input[name=documentRef]').fill('TEST-DTE-UI');await page.locator('#actionPanel input[name=issuedDate]').fill(day);await page.locator('#actionPanel input[name=externalTotalCLP]').fill(String(12345));await nextUI('Documentos preparados',['documentChecked']);await nextUI('Retirado');await nextUI('Entrega confirmada');
+  const actual=(await q('select status,version,documents from astor_order_private.orders where id=$1',[orderId])).rows[0];check(actual.status==='delivered'&&Number(actual.version)===12&&actual.documents.mode==='synthetic_not_dte'&&actual.documents.provider==='TEST-SII'&&actual.documents.documentType==='TEST-FACTURA-AFECTA'&&actual.documents.externalTotalCLP===12345,'Interfaz de equipo: cinco roles y recorrido completo a entrega, respaldado en Postgres');
   const proofRows=(await q('select trusted_review,trusted_release from astor_order_private.measure_evidence where order_id=$1',[orderId])).rows[0];check(proofRows.trusted_review.phase==='review'&&proofRows.trusted_release.phase==='release'&&proofRows.trusted_review.actor===users.reviewer&&proofRows.trusted_release.actor===users.lab,'Interfaz obtiene dos cotejos confiables registrados por servidor');
   const tech=(await q('select technical from astor_order_private.orders where id=$1',[orderId])).rows[0].technical;check(tech.leftSha===hashes.left&&tech.rightSha===hashes.right&&tech.left.source==='TEST-REGLE-LEFT'&&tech.evidenceRevision===1,'Entrega conserva evidencia y medición independiente de cada lado');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));check(true,'Portal de pedidos se adapta a pantalla móvil');
