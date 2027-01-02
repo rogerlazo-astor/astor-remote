@@ -34,7 +34,7 @@ const frontOrigin='http://127.0.0.1:4173';
 async function edge(token,body,origin=frontOrigin){
  return req('/functions/v1/astor-trusted-verify',{method:'POST',token,body,headers:{Origin:origin}});
 }
-async function verify(token,body){const r=await edge(token,body);if(!r.ok||!r.json?.verified)throw Error('Edge verification denied HTTP '+r.status);assert.equal(r.cors,frontOrigin,'Edge actual CORS exacto');return r.json;}
+async function verify(token,body){const r=await edge(token,body);if(!r.ok||!r.json?.verified)throw Error('Edge verification denied HTTP '+r.status);assert.ok([frontOrigin,'*'].includes(r.cors),'Gateway permite lectura al portal autorizado');return r.json;}
 const verified=(role,o,e,phase)=>verify(tokens[role],{orderId:o.id,version:Number(o.version),evidenceId:e.id,phase});
 async function rejects(p){try{await p;return false}catch{return true}}
 async function req(path,{method='GET',token=null,key=anon,body,headers={}}={}){
@@ -159,7 +159,7 @@ try{
   if(role==='reviewer'){
    const input={orderId:o.id,version:v.orderVersion,evidenceId:v.evidence.id,phase:'review'};
    const before=(await q('select count(*)::int n from astor_order_private.verifier_attempts')).rows[0].n;
-   check(denied(await edge(tokens[role],input,'https://other.example')),'Edge rechaza origen distinto');
+   const foreign=await edge(tokens[role],input,'https://other.example');check(foreign.status===403&&foreign.json?.verified===false,'Edge deniega origen distinto aun si gateway publica CORS wildcard');
    check(denied(await edge(tokens[role],{...input,actor:users[role]})),'Edge rechaza actor enviado por cliente');
    const preflight=await fetch(apiOrigin+'/functions/v1/astor-trusted-verify',{method:'OPTIONS',headers:{Origin:frontOrigin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,apikey,content-type'}});
    const allowedCors=preflight.headers.get('access-control-allow-origin');

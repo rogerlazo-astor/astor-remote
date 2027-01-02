@@ -29,7 +29,7 @@ automatizado, no un servidor persistente accesible desde un teléfono.
   de funciones: solamente se copia al entorno sintético deliberadamente.
 - En el ensayo local el gateway deja pasar OPTIONS y la función valida de manera independiente cada POST (no confía en el verificador JWT legado del gateway). Valida JWT con GoTrue y comprueba la existencia de la sesión activa en servidor antes
   de reservar y confirmar. Autoriza por asignación vigente y versión, nunca por actor
-  suministrado por navegador. Exige origen exacto y CORS limitado. Un rechazo no entrega
+  suministrado por navegador. Exige origen exacto en el propio handler y emite CORS limitado. El gateway local de Supabase puede reemplazar la cabecera CORS por un comodín; por eso comprobar el rechazo HTTP 403 sin reserva de cuota para un origen distinto y la autenticación de cada petición, no confiar en CORS para autorización. Antes de una prueba persistente, revisar la configuración del gateway del destino; si se exige una cabecera de origen exacto en el borde, usar un proxy privado autorizado. Un rechazo no entrega
   rutas, bytes, claves ni detalles internos.
 - Cuota persistente sintética: 10 intentos autorizados por operador cada 5 minutos y
   60 globales, 4 solicitudes simultáneas por instancia, 2 KiB para JSON, dos archivos de
