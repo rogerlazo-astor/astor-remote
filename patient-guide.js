@@ -115,7 +115,7 @@ function setupGuidance(){
  const copy=document.createElement('div');const title=document.createElement('h3');title.textContent='Usa una referencia conocida';const para=document.createElement('p');para.textContent='Apoya el pie y la regla en el mismo plano. Fotografía desde arriba, sin inclinar el teléfono. Si no puedes medir, deja el dato pendiente.';copy.append(title,para,button('Medir usando una fotografía','pg-primary',()=>{special=true;navigate('medir-foto');refresh(true);}));
  h.append(makeReference('measure','pie y regla en el mismo plano'),copy);$('#medidas').prepend(h);
  const store=document.createElement('div');store.className='pg-stored-photo';const lab=document.createElement('label');lab.textContent='Usar una foto que ya tomaste';const select=document.createElement('select');select.id='pgStoredPhoto';select.setAttribute('aria-label','Elegir fotografía del caso');lab.append(select);
- const load=button('Cargar mi foto','pg-secondary',()=>{const key=select.value,record=active(),blob=record?.files?.[key]?.blob;if(!blob)return;els.photoTargetFoot.value=key.startsWith('left')?'left':'right';loadPhotoMeasure(blob);});
+ const load=button('Cargar mi foto','pg-secondary',()=>{const key=select.value,record=active(),blob=record?.files?.[key]?.blob;if(!blob)return;loadPhotoMeasure(blob,{side:key.startsWith('left')?'left':'right',view:key.endsWith('Dorsal')?'dorsal':'plantar',source:'foto guardada · '+key});});
  load.id='pgLoadStored';store.append(lab,load);$('.measure-photo-main').prepend(store);
  const quick=document.createElement('div');quick.className='pg-measure-quick pg-patient-only';const qs=document.createElement('p');qs.id='pgQuickStatus';qs.textContent='Primero carga tu fotografía. Usa una referencia de longitud conocida.';
  const bs=document.createElement('div');bs.className='pg-measure-buttons';
@@ -156,7 +156,7 @@ function refreshReview(){
  ['Fotos de los pies',photoCount+' / 10 reales'+(demo&&sampleCount?' · '+sampleCount+' pruebas':''),photoCount===10],
  ['Postura',postureCount+' / 4 reales'+(demo&&ps?' · '+ps+' pruebas':''),postureCount===4],
  ['Marcha',files.gaitVideo?'Adjuntada':simulations.has('gaitVideo')?'Prueba visual, sin video':'Pendiente',Boolean(files.gaitVideo)],
- ['Medidas',f.leftLengthCm&&f.rightLengthCm&&f.leftMttWidthCm&&f.rightMttWidthCm?'Registradas · por verificar':'Pendientes',Boolean(f.leftLengthCm&&f.rightLengthCm&&f.leftMttWidthCm&&f.rightMttWidthCm)]
+ ['Medidas',window.ASTOR_MEASURE.isVerified(r)?'Verificadas (piloto local)':f.leftLengthCm&&f.rightLengthCm&&f.leftMttWidthCm&&f.rightMttWidthCm?'Anotadas · por verificar':Object.keys(r?.measurementEstimates||{}).length?'Estimaciones fotográficas · por verificar':'Pendientes',Boolean(window.ASTOR_MEASURE.isVerified(r))]
  ];
  const root=$('#pgReviewCards');root.replaceChildren();for(const [title,value,ok] of rows){const row=document.createElement('div');row.className='pg-review-row'+(ok?' is-complete':'');const b=document.createElement('strong');b.textContent=title;const v=document.createElement('span');v.textContent=(ok?'✓ ':'')+value;row.append(b,v);root.append(row);}
  $('#pgReviewMissing').textContent=demo?'Prueba de interfaz: las muestras no son fotos clínicas. Ningún archivo se ha enviado a ASTOR.':'El envío no está habilitado durante el piloto. Si faltan antecedentes, vuelve al paso correspondiente para completarlos.';
@@ -182,7 +182,7 @@ function refresh(focus=false){
  // Clear only the guide's own visibility classes, never the application's own hidden attributes.
  restoreCards();
  const s=steps[step];let title=s.title,desc=s.desc,label='Paso '+(step+1)+' de '+steps.length,note='';
- if(special){title='Medición desde fotografía';desc='Marca dos puntos de una referencia de largo conocido; luego el talón y la punta, y finalmente los extremos del ancho. La medida es orientativa hasta revisión profesional.';refreshStored();}
+ if(special){title='Medición desde fotografía';desc='Elige el pie y una foto desde arriba. Verifica una referencia conocida en el mismo plano; marca referencia, largo y ancho. Solo se guarda una estimación, nunca una medida verificada.';refreshStored();}
  else if(id==='ficha'){const groups=$$('#recordForm > fieldset');groups.forEach((x,i)=>hide(x,!s.group.includes(i)));}
  else if(id==='imagenes'){
   if(photoIndex<0){
