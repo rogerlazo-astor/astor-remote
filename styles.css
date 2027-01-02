@@ -1354,3 +1354,18 @@ body {
 
 /* The empty-state overlay must not obscure the calibrated image. */
 .photo-empty[hidden]{display:none!important}
+
+/* The technical panel must not cover the measuring surface on narrow screens. */
+@media (max-width: 1000px) {
+  body:not(.patient-mode) .app-shell { grid-template-columns: minmax(0,1fr); }
+  body:not(.patient-mode) .sidebar { position: static; min-width: 0; }
+  body:not(.patient-mode) .nav-list { min-width: 0; max-width: 100%; overflow-x: auto; }
+  body:not(.patient-mode) .main-panel { min-width: 0; }
+}
+#measureVerificationPanel { grid-column: 1 / -1; display: grid; gap: 8px; }
+.patient-mode #measureVerificationPanel { display: none; }
+#measureEstimateSummary, #patientEstimateSummary { overflow-wrap: anywhere; }
+#medir-foto .measure-photo-panel fieldset { min-width: 0; }
+#medir-foto .measure-photo-panel label input[type=checkbox] { width: auto; }
+#medir-foto .measure-photo-panel select { max-width: 100%; }
+#medir-foto button:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }

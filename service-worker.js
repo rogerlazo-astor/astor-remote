@@ -1,4 +1,4 @@
-const CACHE_NAME = 'astor-remote-pilot-20261230d';
+const CACHE_NAME = 'astor-remote-pilot-20270102-measure';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const ASSETS = [
   './assets/foot-views.jpg',
   './assets/posture-views.jpg',
   './funnel.ui.js',
+  './measurement.rules.js',
   './workflow.rules.js',
   './remote.html',
   './styles.modules.css',

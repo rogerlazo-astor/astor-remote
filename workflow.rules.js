@@ -1,10 +1,10 @@
 /* ASTOR Remote — reglas conservadoras del piloto, sujetas a validación profesional.
  * Local UI rules are not authorization rules; never trust client input on a server. */
 (function(root,factory){
-  const rules=factory();
+  const rules=factory(typeof module==="object"&&module.exports?require("./measurement.rules.js"):root.ASTOR_MEASURE);
   if(typeof module==="object"&&module.exports)module.exports=rules;
   else root.ASTOR_FLOW=rules;
-})(typeof globalThis!=="undefined"?globalThis:this,function(){
+})(typeof globalThis!=="undefined"?globalThis:this,function(measure){
   "use strict";
   const CONSENT=["consentRemoteEvaluation","consentHealthData","consentPhotosVideos","consentCommunication","consentTerms"];
   const QUALITY=["qcPhotosSharp","qcFullFoot","qcReferenceVisible","qcCameraParallel","qcBothFeet","qcGaitReady"];
@@ -44,6 +44,7 @@
   function review(r){
     const f=F(r),c=C(r),missing=[];
     if(!capture(r).ready)missing.push("Antecedentes clínicos completos");
+    if(!measure?.isVerified(r))missing.push("Medidas de ambos pies verificadas independientemente por el profesional");
     if(needsInPerson(r))missing.push("Evaluación presencial requerida para el piloto");
     if(f.clinicalDisposition!=="Apto remoto"||!TEXT(f.clinicalReviewer)||!TEXT(f.technicalReviewNotes))missing.push("Revisión y decisión clínica documentada");
     if(pathway(r)==="remote-eval"&&(!TEXT(f.remoteAssessmentNotes)||c.remoteAssessmentConfirmed!==true))missing.push("Evaluación funcional sin orden: fundamento, alcance y decisión profesional documentados");

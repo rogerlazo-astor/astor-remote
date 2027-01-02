@@ -695,12 +695,13 @@
       <section id="medidas" class="view">
         <div class="measure-toolbar">
           <div>
-            <h3>7. Medidas para fabricación</h3>
-            <p>Registrar ambos pies. No asumir que son iguales.</p>
+            <h3>7. Medidas anotadas (pendientes de verificación)</h3>
+            <p>Registrar cada pie por separado. Los valores anotados no autorizan fabricación.</p>
           </div>
-          <button id="copyLeftToRight" class="ghost-btn" type="button">Copiar izquierdo a derecho</button>
+
         </div>
 
+        <p id="patientEstimateSummary" class="helper-text" role="status">Sin estimaciones fotográficas.</p>
         <div class="measure-grid">
           <fieldset>
             <legend>Pie izquierdo</legend>
@@ -738,6 +739,15 @@
 
           <fieldset class="wide">
             <legend>Propuesta técnica</legend>
+            <div class="pg-staff-only" id="measureVerificationPanel">
+              <h4>Verificación profesional de medidas · piloto local</h4>
+              <p>Contrasta individualmente ambos pies con una fuente independiente. Los cálculos de fotografía no son medidas clínicas verificadas. Este control local no es autorización del servidor.</p>
+              <label>Fuente pie izquierdo (método y comprobación)<input id="measureVerifyLeft" autocomplete="off"></label>
+              <label>Fuente pie derecho (método y comprobación)<input id="measureVerifyRight" autocomplete="off"></label>
+              <button id="measureVerifyBtn" class="ghost-btn" type="button">Registrar verificación profesional</button>
+              <p id="measureVerifiedStatus" role="status">Pendiente de verificación.</p>
+              <p id="measureEstimateSummary" role="status">Sin estimaciones fotográficas.</p>
+            </div>
             <label>Tipo de órtesis
               <select name="insoleType">
                 <option value=""></option>
@@ -779,20 +789,23 @@
             <div class="measure-toolbar">
               <div>
                 <h3>8. Medir desde fotografía</h3>
-                <p>Calibra con una referencia de largo conocido y marca los puntos del pie.</p>
+                <p>Estima dimensiones con una referencia de largo conocido, en una foto desde arriba. No sustituye la medición profesional.</p>
               </div>
               <label class="ghost-btn file-action">
                 Cargar fotografía
                 <input id="photoMeasureInput" type="file" accept="image/*" capture="environment">
               </label>
+              <label class="ghost-btn file-action">Elegir de galería
+                <input id="photoGalleryInput" type="file" accept="image/*">
+              </label>
             </div>
 
             <div class="sole-camera-panel">
               <div class="sole-camera-copy">
-                <h4>Captura plantar asistida</h4>
+                <h4>Captura plantar visual (no calibrable)</h4>
                 <p>
                   Coloca el teléfono de forma segura, con la cámara mirando hacia arriba,
-                  y ubica el pie dentro del contorno sin apoyar peso sobre el dispositivo.
+                  y ubica el pie dentro del contorno sin apoyar peso sobre el dispositivo. La cámara solo orienta la luz y el contraste; no identifica pies ni captura automáticamente.
                 </p>
               </div>
               <div class="sole-camera-grid">
@@ -804,7 +817,6 @@
                 </div>
                 <div class="sole-camera-actions">
                   <button id="openSoleCamera" class="primary-btn" type="button">Abrir cámara frontal</button>
-                  <button id="autoSoleCapture" class="ghost-btn" type="button">Captura automática</button>
                   <button id="captureSolePhoto" class="ghost-btn" type="button">Capturar ahora</button>
                   <button id="closeSoleCamera" class="ghost-btn" type="button">Cerrar cámara</button>
                 </div>
@@ -812,7 +824,7 @@
             </div>
 
             <div class="photo-measure-stage" id="photoMeasureStage">
-              <canvas id="photoMeasureCanvas" width="1200" height="800"></canvas>
+              <canvas id="photoMeasureCanvas" aria-label="Imagen para marcar referencia, largo y ancho" width="1200" height="800"></canvas>
               <div id="photoMeasureEmpty" class="photo-empty">
                 <div class="photo-empty-mark"><span></span></div>
                 <p>La fotografía capturada o cargada aparecerá aquí.</p>
@@ -822,7 +834,27 @@
 
           <aside class="measure-photo-panel">
             <fieldset>
-              <legend>Calibración</legend>
+              <legend>Calibración orientativa</legend>
+              <label>Pie
+                <select id="photoTargetFoot">
+                  <option value="">Seleccionar pie</option>
+                  <option value="left">Izquierdo</option>
+                  <option value="right">Derecho</option>
+                </select>
+              </label>
+              <label>Campo de ancho
+                <select id="photoWidthField">
+                  <option value="mtt">Cabezas MTT</option>
+                  <option value="heel">Talón</option>
+                </select>
+              </label>
+
+              <label>Tipo de foto<select id="photoMeasureView"><option value="">Seleccionar</option><option value="dorsal">Desde arriba, pie y regla en el mismo plano</option><option value="plantar">Planta vista desde abajo (solo visual)</option></select></label>
+              <p class="helper-text">Antes de estimar, comprueba cada requisito:</p>
+              <label><input id="photoFull" type="checkbox"> Talón y dedos completos</label>
+              <label><input id="photoParallel" type="checkbox"> Cámara perpendicular, sin inclinación aparente</label>
+              <label><input id="photoCoplanar" type="checkbox"> Referencia y pie en el mismo plano</label>
+              <label><input id="photoKnown" type="checkbox"> Longitud de referencia comprobada</label>
               <label>Referencia sugerida
                 <select id="calibrationPreset">
                   <option value="10">Regla de 10 cm</option>
@@ -854,20 +886,8 @@
             </fieldset>
 
             <fieldset>
-              <legend>Guardar en ficha</legend>
-              <label>Pie
-                <select id="photoTargetFoot">
-                  <option value="left">Izquierdo</option>
-                  <option value="right">Derecho</option>
-                </select>
-              </label>
-              <label>Campo de ancho
-                <select id="photoWidthField">
-                  <option value="mtt">Cabezas MTT</option>
-                  <option value="heel">Talón</option>
-                </select>
-              </label>
-              <button id="applyPhotoMeasures" class="primary-btn" type="button">Pasar a medidas</button>
+              <legend>Guardar estimación en ficha</legend>
+              <button id="applyPhotoMeasures" class="primary-btn" type="button">Guardar estimación (no verificada)</button>
             </fieldset>
           </aside>
         </div>
@@ -1036,14 +1056,15 @@
     Esta aplicación necesita JavaScript para funcionar.
   </noscript>
 
-  <script src="workflow.rules.js?v=20261230c"></script>
-  <script src="app.js?v=20261230c"></script>
+  <script src="measurement.rules.js?v=20270102"></script>
+  <script src="workflow.rules.js?v=20270102"></script>
+  <script src="app.js?v=20270102"></script>
   <script src="app.mvp.js?v=20261230c"></script>
-  <script src="app.modules.js?v=20261230c"></script>
+  <script src="app.modules.js?v=20270102"></script>
   <script src="js/engines/fabrication.engine.js?v=20261230c"></script>
   <script src="js/data/materials.library.js?v=20261230c"></script>
-  <script src="production.ui.js?v=20261230c"></script>
-  <script src="astor.lab.js?v=20261230c"></script>
+  <script src="production.ui.js?v=20270102"></script>
+  <script src="astor.lab.js?v=20270102"></script>
   <script src="reception.lab.js?v=20261230c"></script>
   <!-- Supabase SDK intentionally omitted in local pilot; configure authenticated staging before activation. -->
   <script src="supabase.config.js?v=20261230c"></script>
@@ -1051,7 +1072,7 @@
   <script src="cloud.panel.js?v=20261230c"></script>
   <script src="auth.ui.js?v=20261230c"></script>
   <script src="funnel.ui.js?v=20261230c"></script>
-  <script src="patient-guide.js?v=20261230d"></script>
+  <script src="patient-guide.js?v=20270102"></script>
 </body>
 </html>
 

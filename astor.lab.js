@@ -576,6 +576,7 @@
   }
 
   function printTechnicalCard(record) {
+    if(!ASTOR_FLOW.released(record)||!ASTOR_FLOW.release(record).ready){alert("Ficha bloqueada: falta liberación vigente y medidas verificadas.");return;}
     const win = window.open("", "_blank");
     if (!win) {
       alert("Permite ventanas emergentes para imprimir la ficha.");
@@ -592,6 +593,9 @@
       return;
     }
 
+    if(records.some(r=>!ASTOR_FLOW.released(r)||!ASTOR_FLOW.release(r).ready)){
+      alert("El lote incluye casos sin liberación vigente o medidas verificadas. Revísalos antes de imprimir.");return;
+    }
     const win = window.open("", "_blank");
     if (!win) {
       alert("Permite ventanas emergentes para imprimir el lote.");

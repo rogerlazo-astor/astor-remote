@@ -31,14 +31,13 @@ const photoMeasure = {
     length: [],
     width: []
   },
-  scaleCmPerPx: null
+  scaleCmPerPx: null, caseId: null, photoId: null, source: null, sourceSide: null, sourceView: null, loadToken: 0
 };
 
 const soleCamera = {
   stream: null,
-  autoCapture: false,
   detectTimer: null,
-  stableFrames: 0
+  openToken: 0
 };
 
 const els = {
@@ -76,7 +75,6 @@ const els = {
   remoteReadiness: document.querySelector('#remoteReadiness'),
   soleCameraVideo: document.querySelector('#soleCameraVideo'),
   openSoleCamera: document.querySelector('#openSoleCamera'),
-  autoSoleCapture: document.querySelector('#autoSoleCapture'),
   captureSolePhoto: document.querySelector('#captureSolePhoto'),
   closeSoleCamera: document.querySelector('#closeSoleCamera'),
   soleCameraStatus: document.querySelector('#soleCameraStatus')
@@ -252,6 +250,11 @@ function bindForm() {
         alert('La orden ya fue liberada. Los datos de aprobación y pago quedan bloqueados; solicita revisión del responsable.');return;
       }
       map[name]=value;
+      if(prior!==value&&!isCheck&&(ASTOR_MEASURE.fields.includes(name)||name==='clinicalReviewer')){
+        ASTOR_MEASURE.invalidate(record);updateMeasurementReview(record);
+        const confirmed=document.querySelector('[name="receptionFinalConfirmation"]');if(confirmed)confirmed.checked=false;
+        const approved=document.querySelector('[name="fabricationProposalApproved"]');if(approved)approved.checked=false;
+      }
       if(payment.has(name)&&name!=='paymentStatus'&&record.fields.paymentStatus==='Validado'){
         record.fields.paymentStatus='Pendiente';record.checks.paymentConfirmed=false;
         document.querySelector('[name="paymentStatus"]').value='Pendiente';
@@ -284,6 +287,8 @@ function bindForm() {
 
 function loadActiveIntoUi() {
   const record = activeRecord();
+  if(photoMeasure.caseId!==record?.id){resetPhotoMeasure(record?.id);closeSoleCamera();}
+  updateMeasurementReview(record);
   document.querySelectorAll('input[name], select[name], textarea[name]').forEach(input => {
     if (!record) {
       if (input.type === 'checkbox') input.checked = false;
@@ -332,7 +337,7 @@ function renderSummary() {
   document.querySelector('#prescriptionRequirement').textContent=carePath==='remote-eval'?'Opcional en evaluación funcional sin orden previa.':'Adjunta una fotografía o PDF legible de la indicación médica.';
   document.querySelector('#remoteAssessmentBox').hidden=carePath!=='remote-eval';
   document.querySelector('#summaryPhotos').textContent = `${photoCount} / ${footViews.length}`;
-  if (els.summaryMeasure) els.summaryMeasure.textContent = hasMeasure ? 'Con datos' : 'Pendiente';
+  if (els.summaryMeasure) els.summaryMeasure.textContent = ASTOR_MEASURE.isVerified(record) ? 'Verificadas (piloto local)' : hasMeasure ? 'Anotadas · por verificar' : 'Pendiente';
   document.querySelector('#summaryVideo').textContent = record.files.gaitVideo ? 'Cargado' : 'Pendiente';
   document.querySelector('#summaryPayment').textContent = record.fields.paymentStatus || 'Pendiente';
   document.querySelector('#summaryShipping').textContent = record.fields.trackingCode || record.fields.carrier || 'Pendiente';
@@ -370,6 +375,7 @@ async function handleFile(key, file) {
   if(!allowed.test(file.type)){alert('Tipo de archivo no permitido para este campo.');return;}
   if(key==='paymentProof'){record.fields.paymentStatus='Comprobante recibido';record.checks.paymentConfirmed=false;}
   else {record.checks.fabricationProposalApproved=false;const approved=document.querySelector('[name="fabricationProposalApproved"]');if(approved)approved.checked=false;}
+  if(/^(left|right)(Dorsal|Plantar|Medial|Lateral|Posterior)$/.test(key)){ASTOR_MEASURE.invalidate(record);const side=key.startsWith('left')?'left':'right';if(record.measurementEstimates)delete record.measurementEstimates[side];updateMeasurementReview(record);if(photoMeasure.caseId===record.id)resetPhotoMeasure(record.id);}
   record.files[key] = {
     name: file.name,
     type: file.type,
@@ -738,7 +744,8 @@ function printManufacturingOrder() {
   <tr><td>Diagnóstico</td><td>${esc(f.diagnosis || f.mainPainArea || '—')}</td></tr>
 </table>
 
-<h2>Medidas</h2>
+<h2>Medidas verificadas en piloto local</h2>
+<p>Responsable: ${esc(record.measurementReview.reviewer)} · revisión ${esc(record.measurementReview.at)}. No constituye autorización del servidor.</p>
 <table>
   <tr><td>Largo pie izquierdo</td><td>${esc(f.leftLengthCm || '—')} cm</td></tr>
   <tr><td>Largo pie derecho</td><td>${esc(f.rightLengthCm || '—')} cm</td></tr>
@@ -815,11 +822,12 @@ async function importDatabase() {
         for (const key of Object.keys(record.files)) {
           if (record.files[key]) delete record.files[key].blob;
         }
-        record.checks.fabricationProposalApproved=false;record.checks.paymentConfirmed=false;record.fields.paymentStatus='Pendiente';record.fields.orderStatus='Información faltante';delete record.fields.sentToProductionAt;delete record.fields.productionReleasedAt;delete record.fields.labStage;
+        ASTOR_MEASURE.invalidate(record);delete record.measurementEstimates;record.checks.fabricationProposalApproved=false;record.checks.paymentConfirmed=false;record.fields.paymentStatus='Pendiente';record.fields.orderStatus='Información faltante';delete record.fields.sentToProductionAt;delete record.fields.productionReleasedAt;delete record.fields.labStage;
         await saveRecord(record);
       }
 
       state.records = await getAllRecords();
+      resetPhotoMeasure(activeRecord()?.id);closeSoleCamera();loadActiveIntoUi();
       renderAll();
       addHistoryEvent('Base importada', `${valid.length} caso(s) restaurados desde ${file.name}.`);
       alert(`✓ ${valid.length} caso(s) importados correctamente.\n\nNota: los archivos adjuntos (fotos, videos, recetas) no se restauran desde el JSON — solo los datos del formulario.`);
@@ -998,359 +1006,200 @@ function bindProEnhancements() {
   });
 }
 
+function updateMeasurementReview(record) {
+  const status=document.querySelector('#measureVerifiedStatus'),summary=document.querySelector('#measureEstimateSummary');
+  if(!status||!summary)return;
+  const ok=ASTOR_MEASURE.isVerified(record);
+  status.textContent=ok?'Verificadas por '+record.measurementReview.reviewer+' · piloto local.':'Pendientes de verificación profesional.';
+  const entries=Object.entries(record?.measurementEstimates||{}).flatMap(([side,byWidth])=>Object.entries(byWidth).map(([kind,e])=> (side==='left'?'Izquierdo':'Derecho')+' · '+(kind==='heel'?'talón':'antepié')+': '+e.lengthCm.toFixed(1)+' × '+e.widthCm.toFixed(1)+' cm (estimado, '+e.source+')'));
+  summary.textContent=entries.length?entries.join(' | '):'Sin estimaciones fotográficas.';
+  const patientSummary=document.querySelector('#patientEstimateSummary');if(patientSummary)patientSummary.textContent=summary.textContent;
+  document.querySelector('#measureVerifyLeft').value=ok?record.measurementReview.sources.left:'';
+  document.querySelector('#measureVerifyRight').value=ok?record.measurementReview.sources.right:'';
+}
+const photoQualityIds=['photoFull','photoParallel','photoCoplanar','photoKnown'];
+function resetPhotoQuality(){for(const id of photoQualityIds){const el=document.getElementById(id);if(el)el.checked=false;}}
+function photoQuality(){return {full:document.querySelector('#photoFull').checked,parallel:document.querySelector('#photoParallel').checked,coplanar:document.querySelector('#photoCoplanar').checked,known:document.querySelector('#photoKnown').checked};}
+function photoView(){return document.querySelector('#photoMeasureView').value;}
+function resetPhotoMeasure(caseId) {
+  photoMeasure.loadToken++;photoMeasure.image=null;photoMeasure.caseId=caseId||null;photoMeasure.photoId=null;photoMeasure.source=null;photoMeasure.sourceSide=null;photoMeasure.sourceView=null;
+  photoMeasure.points={calibration:[],length:[],width:[]};photoMeasure.scaleCmPerPx=null;photoMeasure.mode='calibration';
+  if(els.photoMeasureEmpty)els.photoMeasureEmpty.hidden=false;
+  if(els.photoTargetFoot)els.photoTargetFoot.value='';
+  const view=document.querySelector('#photoMeasureView');if(view)view.value='';
+  resetPhotoQuality();updatePhotoScaleAndResults();renderPhotoMeasure();
+}
 function setPhotoMeasureMode(mode) {
-  photoMeasure.mode = mode;
-  const labels = {
-    calibration: 'Marca dos puntos sobre la referencia.',
-    length: 'Marca talon y punta del dedo mas largo.',
-    width: 'Marca los extremos del ancho a medir.'
-  };
-  els.calibrationStatus.textContent = labels[mode];
+  photoMeasure.mode=mode;
+  const labels={calibration:'Marca dos puntos de la referencia.',length:'Marca talón y punta del dedo más largo.',width:'Marca los dos extremos del ancho a medir.'};
+  els.calibrationStatus.textContent=labels[mode];
 }
-
-function loadPhotoMeasure(file) {
-  if (!file) return;
-  const image = new Image();
-  image.onload = () => {
-    URL.revokeObjectURL(image.src);
-    photoMeasure.image = image;
-    photoMeasure.points.calibration = [];
-    photoMeasure.points.length = [];
-    photoMeasure.points.width = [];
-    photoMeasure.scaleCmPerPx = null;
-    els.photoMeasureEmpty.hidden = true;
-    resizePhotoCanvas();
-    renderPhotoMeasure();
-    setPhotoMeasureMode('calibration');
-  };
-  image.src = URL.createObjectURL(file);
+function setMeasureImage(image,{source,side='',view='',caseId,token}) {
+  if(caseId!==activeRecord()?.id||token!==photoMeasure.loadToken)return;
+  if(!(image.naturalWidth>0&&image.naturalHeight>0)){els.calibrationStatus.textContent='Imagen inválida.';return;}
+  photoMeasure.image=image;photoMeasure.photoId=crypto.randomUUID();photoMeasure.source=source;photoMeasure.sourceSide=side||null;photoMeasure.sourceView=view||null;
+  els.photoTargetFoot.value=side;document.querySelector('#photoMeasureView').value=view;
+  els.photoMeasureEmpty.hidden=true;
+  resizePhotoCanvas();updatePhotoScaleAndResults();renderPhotoMeasure();setPhotoMeasureMode('calibration');
 }
-
+function loadPhotoMeasure(file,{side='',view='',source='archivo local'}={}) {
+  if(!file||window.ASTOR_DEMO_ONLY)return;
+  const caseId=activeRecord()?.id;resetPhotoMeasure(caseId);
+  if(!caseId||!/^image\//.test(file.type)||file.size<=0||file.size>50*1024*1024){els.calibrationStatus.textContent='Elige una imagen válida de hasta 50 MB.';return;}
+  const token=photoMeasure.loadToken,image=new Image(),url=URL.createObjectURL(file);
+  image.onload=()=>{URL.revokeObjectURL(url);setMeasureImage(image,{source,side,view,caseId,token});};
+  image.onerror=()=>{URL.revokeObjectURL(url);if(token===photoMeasure.loadToken)els.calibrationStatus.textContent='No se pudo leer la imagen. Elige otra.';};
+  image.src=url;
+}
 function resizePhotoCanvas() {
-  const canvas = els.photoMeasureCanvas;
-  if (!canvas) return;
-  const box = canvas.getBoundingClientRect();
-  const ratio = window.devicePixelRatio || 1;
-  canvas.width = Math.max(800, Math.round(box.width * ratio));
-  canvas.height = Math.max(520, Math.round(box.height * ratio));
+  const canvas=els.photoMeasureCanvas;if(!canvas)return;
+  const box=canvas.getBoundingClientRect(),ratio=window.devicePixelRatio||1;
+  if(box.width>0&&box.height>0){canvas.width=Math.max(1,Math.round(box.width*ratio));canvas.height=Math.max(1,Math.round(box.height*ratio));}
 }
-
-function imageDrawBox(canvas, image) {
-  const scale = Math.min(canvas.width / image.width, canvas.height / image.height);
-  const width = image.width * scale;
-  const height = image.height * scale;
-  return {
-    x: (canvas.width - width) / 2,
-    y: (canvas.height - height) / 2,
-    width,
-    height,
-    scale
-  };
+function imageDrawBox(canvas,image){
+  const scale=Math.min(canvas.width/image.naturalWidth,canvas.height/image.naturalHeight);
+  const width=image.naturalWidth*scale,height=image.naturalHeight*scale;
+  return {x:(canvas.width-width)/2,y:(canvas.height-height)/2,width,height,scale};
 }
-
-function canvasPoint(event) {
-  const canvas = els.photoMeasureCanvas;
-  const rect = canvas.getBoundingClientRect();
-  return {
-    x: (event.clientX - rect.left) * (canvas.width / rect.width),
-    y: (event.clientY - rect.top) * (canvas.height / rect.height)
-  };
+function canvasPoint(event){
+  const canvas=els.photoMeasureCanvas,rect=canvas.getBoundingClientRect();
+  return {x:(event.clientX-rect.left)*canvas.width/rect.width,y:(event.clientY-rect.top)*canvas.height/rect.height};
 }
-
-function distance(a, b) {
-  return Math.hypot(a.x - b.x, a.y - b.y);
+function addPhotoPoint(event){
+  if(!photoMeasure.image||photoMeasure.caseId!==activeRecord()?.id)return;
+  const image=photoMeasure.image,box=imageDrawBox(els.photoMeasureCanvas,image);
+  const point=ASTOR_MEASURE.toImagePoint(canvasPoint(event),box,image.naturalWidth,image.naturalHeight);
+  if(!point){els.calibrationStatus.textContent='Marca dentro de la fotografía, no en el borde oscuro.';return;}
+  const list=photoMeasure.points[photoMeasure.mode];list.push(point);if(list.length>2)list.shift();
+  updatePhotoScaleAndResults();renderPhotoMeasure();advancePhotoMeasureMode();
 }
-
-function addPhotoPoint(event) {
-  if (!photoMeasure.image) return;
-  const list = photoMeasure.points[photoMeasure.mode];
-  list.push(canvasPoint(event));
-  if (list.length > 2) list.shift();
-  updatePhotoScaleAndResults();
-  renderPhotoMeasure();
-  advancePhotoMeasureMode();
+function currentEstimate(){
+  const image=photoMeasure.image;
+  if(!image)return {ok:false,reason:'Primero carga una fotografía.'};
+  const side=els.photoTargetFoot.value,view=photoView();
+  if(photoMeasure.caseId!==activeRecord()?.id||
+    (photoMeasure.sourceSide&&photoMeasure.sourceSide!==side)||
+    (photoMeasure.sourceView&&photoMeasure.sourceView!==view))return {ok:false,reason:'La imagen no corresponde a este caso, lado o vista. Repite la toma.'};
+  return ASTOR_MEASURE.estimate({points:photoMeasure.points,imageWidth:image.naturalWidth,imageHeight:image.naturalHeight,referenceCm:Number(els.calibrationCm.value),view,side,widthKind:els.photoWidthField.value,quality:photoQuality()});
 }
-
-function updatePhotoScaleAndResults() {
-  const calibration = photoMeasure.points.calibration;
-  if (calibration.length === 2) {
-    const realCm = Number(els.calibrationCm.value);
-    const px = distance(calibration[0], calibration[1]);
-    photoMeasure.scaleCmPerPx = realCm > 0 && px > 0 ? realCm / px : null;
-  }
-
-  const length = measurePhotoPair('length');
-  const width = measurePhotoPair('width');
-  els.photoLengthResult.textContent = length ? `${length.toFixed(1)} cm` : '-- cm';
-  els.photoWidthResult.textContent = width ? `${width.toFixed(1)} cm` : '-- cm';
-  els.calibrationStatus.textContent = photoMeasure.scaleCmPerPx
-    ? `Calibrado: ${(1 / photoMeasure.scaleCmPerPx).toFixed(1)} px/cm`
-    : 'Sin calibrar';
+function updatePhotoScaleAndResults(){
+  const result=currentEstimate();
+  els.photoLengthResult.textContent=result.ok?result.lengthCm.toFixed(1)+' cm (estimado)':'-- cm';
+  els.photoWidthResult.textContent=result.ok?result.widthCm.toFixed(1)+' cm (estimado)':'-- cm';
+  els.calibrationStatus.textContent=result.ok?'Estimación geométrica. Falta verificación profesional.':result.reason;
+  els.applyPhotoMeasures.disabled=!result.ok;
 }
-
-function measurePhotoPair(key) {
-  const points = photoMeasure.points[key];
-  if (!photoMeasure.scaleCmPerPx || points.length !== 2) return null;
-  return distance(points[0], points[1]) * photoMeasure.scaleCmPerPx;
+function renderPhotoMeasure(){
+  const canvas=els.photoMeasureCanvas;if(!canvas)return;
+  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#0f1418';ctx.fillRect(0,0,canvas.width,canvas.height);
+  if(!photoMeasure.image)return;
+  const box=imageDrawBox(canvas,photoMeasure.image);
+  ctx.drawImage(photoMeasure.image,box.x,box.y,box.width,box.height);
+  drawPhotoPair(ctx,'calibration','#d7663f','REF',box);
+  drawPhotoPair(ctx,'length','#2d7a62','LARGO',box);
+  drawPhotoPair(ctx,'width','#3f6fd7','ANCHO',box);
 }
-
-function renderPhotoMeasure() {
-  const canvas = els.photoMeasureCanvas;
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#0f1418';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (!photoMeasure.image) return;
-
-  const box = imageDrawBox(canvas, photoMeasure.image);
-  ctx.drawImage(photoMeasure.image, box.x, box.y, box.width, box.height);
-  drawPhotoPair(ctx, 'calibration', '#d7663f', 'REF');
-  drawPhotoPair(ctx, 'length', '#2d7a62', 'LARGO');
-  drawPhotoPair(ctx, 'width', '#3f6fd7', 'ANCHO');
+function drawPhotoPair(ctx,key,color,label,box){
+  const points=photoMeasure.points[key].map(p=>({x:box.x+p.x*box.scale,y:box.y+p.y*box.scale}));
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=4;
+  points.forEach(point=>{ctx.beginPath();ctx.arc(point.x,point.y,8,0,Math.PI*2);ctx.fill();});
+  if(points.length===2){ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);ctx.lineTo(points[1].x,points[1].y);ctx.stroke();ctx.font='700 24px Arial';ctx.fillText(label,(points[0].x+points[1].x)/2+10,(points[0].y+points[1].y)/2-10);}
 }
-
-function drawPhotoPair(ctx, key, color, label) {
-  const points = photoMeasure.points[key];
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 4;
-  points.forEach(point => {
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, 8, 0, Math.PI * 2);
-    ctx.fill();
-  });
-  if (points.length === 2) {
-    ctx.beginPath();
-    ctx.moveTo(points[0].x, points[0].y);
-    ctx.lineTo(points[1].x, points[1].y);
-    ctx.stroke();
-    ctx.font = '700 24px Arial';
-    ctx.fillText(label, (points[0].x + points[1].x) / 2 + 10, (points[0].y + points[1].y) / 2 - 10);
-  }
+function clearPhotoMeasurePoints(){
+  photoMeasure.points={calibration:[],length:[],width:[]};photoMeasure.mode='calibration';
+  updatePhotoScaleAndResults();renderPhotoMeasure();
 }
-
-function clearPhotoMeasurePoints() {
-  photoMeasure.points.calibration = [];
-  photoMeasure.points.length = [];
-  photoMeasure.points.width = [];
-  photoMeasure.scaleCmPerPx = null;
-  updatePhotoScaleAndResults();
-  renderPhotoMeasure();
+function undoPhotoPoint(){
+  const current=photoMeasure.points[photoMeasure.mode];
+  if(current.length)current.pop();
+  else if(photoMeasure.mode==='width'&&photoMeasure.points.length.length){photoMeasure.mode='length';photoMeasure.points.length.pop();}
+  else if(photoMeasure.mode==='length'&&photoMeasure.points.calibration.length){photoMeasure.mode='calibration';photoMeasure.points.calibration.pop();}
+  updatePhotoScaleAndResults();renderPhotoMeasure();
 }
-
-function undoPhotoPoint() {
-  const current = photoMeasure.points[photoMeasure.mode];
-  if (current.length) {
-    current.pop();
-  } else if (photoMeasure.mode === 'width' && photoMeasure.points.length.length) {
-    photoMeasure.mode = 'length';
-    photoMeasure.points.length.pop();
-  } else if (photoMeasure.mode === 'length' && photoMeasure.points.calibration.length) {
-    photoMeasure.mode = 'calibration';
-    photoMeasure.points.calibration.pop();
-  }
-  updatePhotoScaleAndResults();
-  renderPhotoMeasure();
+function advancePhotoMeasureMode(){
+  if(photoMeasure.mode==='calibration'&&photoMeasure.points.calibration.length===2)setPhotoMeasureMode('length');
+  else if(photoMeasure.mode==='length'&&photoMeasure.points.length.length===2)setPhotoMeasureMode('width');
 }
-
-function advancePhotoMeasureMode() {
-  if (photoMeasure.mode === 'calibration' && photoMeasure.points.calibration.length === 2) {
-    setPhotoMeasureMode('length');
-  } else if (photoMeasure.mode === 'length' && photoMeasure.points.length.length === 2) {
-    setPhotoMeasureMode('width');
-  }
+function applyPhotoMeasuresToRecord(){
+  const record=activeRecord(),result=currentEstimate();
+  if(!record||ASTOR_FLOW.released(record)||!result.ok)return;
+  if(!ASTOR_MEASURE.saveEstimate(record,result,{source:photoMeasure.source,photoId:photoMeasure.photoId}))return;
+  loadActiveIntoUi();scheduleSave();
+  els.calibrationStatus.textContent='Guardada como estimación. No se cambiaron las medidas verificadas ni las medidas anotadas.';
 }
-
-function applyPhotoMeasuresToRecord() {
-  const record = activeRecord();
-  if (!record||ASTOR_FLOW.released(record)) return;
-  record.checks.fabricationProposalApproved=false;
-  const foot = els.photoTargetFoot.value;
-  const length = measurePhotoPair('length');
-  const width = measurePhotoPair('width');
-  if (length) record.fields[`${foot}LengthCm`] = length.toFixed(1);
-  if (width) {
-    const widthKey = els.photoWidthField.value === 'heel' ? 'HeelWidthCm' : 'MttWidthCm';
-    record.fields[`${foot}${widthKey}`] = width.toFixed(1);
-  }
-  loadActiveIntoUi();
-  scheduleSave();
-}
-
-function bindPhotoMeasure() {
-  els.photoMeasureInput?.addEventListener('change', event => {if(!window.ASTOR_DEMO_ONLY)loadPhotoMeasure(event.target.files[0]);});
-  els.photoMeasureCanvas?.addEventListener('click', addPhotoPoint);
-  els.calibrationPreset?.addEventListener('change', () => {
-    if (els.calibrationPreset.value !== 'custom') {
-      els.calibrationCm.value = els.calibrationPreset.value;
+function bindPhotoMeasure(){
+  els.photoMeasureInput?.addEventListener('change',event=>loadPhotoMeasure(event.target.files[0]));
+  document.querySelector('#photoGalleryInput')?.addEventListener('change',event=>loadPhotoMeasure(event.target.files[0]));
+  els.photoMeasureCanvas?.addEventListener('click',addPhotoPoint);
+  els.calibrationPreset?.addEventListener('change',()=>{if(els.calibrationPreset.value!=='custom')els.calibrationCm.value=els.calibrationPreset.value;document.querySelector('#photoKnown').checked=false;updatePhotoScaleAndResults();});
+  els.calibrationCm?.addEventListener('input',()=>{els.calibrationPreset.value='custom';document.querySelector('#photoKnown').checked=false;updatePhotoScaleAndResults();});
+  for(const id of photoQualityIds)document.getElementById(id)?.addEventListener('change',updatePhotoScaleAndResults);
+  for(const el of [els.photoTargetFoot,document.querySelector('#photoMeasureView')])el?.addEventListener('change',()=>{resetPhotoQuality();clearPhotoMeasurePoints();});
+  els.photoWidthField?.addEventListener('change',()=>{photoMeasure.points.width=[];updatePhotoScaleAndResults();renderPhotoMeasure();});
+  els.setCalibrationMode?.addEventListener('click',()=>setPhotoMeasureMode('calibration'));
+  els.setLengthMode?.addEventListener('click',()=>setPhotoMeasureMode('length'));
+  els.setWidthMode?.addEventListener('click',()=>setPhotoMeasureMode('width'));
+  els.undoPhotoPoint?.addEventListener('click',undoPhotoPoint);
+  els.clearPhotoMeasure?.addEventListener('click',clearPhotoMeasurePoints);
+  els.applyPhotoMeasures?.addEventListener('click',applyPhotoMeasuresToRecord);
+  document.querySelector('#measureVerifyBtn')?.addEventListener('click',()=>{
+    const r=activeRecord(),status=document.querySelector('#measureVerifiedStatus');
+    if(!r||ASTOR_FLOW.released(r)||document.body.classList.contains('patient-mode'))return;
+    if(!ASTOR_MEASURE.verify(r,{reviewer:r.fields.clinicalReviewer,leftSource:document.querySelector('#measureVerifyLeft').value,rightSource:document.querySelector('#measureVerifyRight').value})){
+      status.textContent='Completa medidas de ambos pies, profesional responsable y fuente independiente de cada pie.';return;
     }
-    updatePhotoScaleAndResults();
-    renderPhotoMeasure();
+    loadActiveIntoUi();scheduleSave();
   });
-  els.calibrationCm?.addEventListener('input', () => {
-    if (els.calibrationPreset) els.calibrationPreset.value = 'custom';
-    updatePhotoScaleAndResults();
-    renderPhotoMeasure();
-  });
-  els.setCalibrationMode?.addEventListener('click', () => setPhotoMeasureMode('calibration'));
-  els.setLengthMode?.addEventListener('click', () => setPhotoMeasureMode('length'));
-  els.setWidthMode?.addEventListener('click', () => setPhotoMeasureMode('width'));
-  els.undoPhotoPoint?.addEventListener('click', undoPhotoPoint);
-  els.clearPhotoMeasure?.addEventListener('click', clearPhotoMeasurePoints);
-  els.applyPhotoMeasures?.addEventListener('click', applyPhotoMeasuresToRecord);
-  window.addEventListener('resize', () => {
-    if (!photoMeasure.image) return;
-    const canvas = els.photoMeasureCanvas;
-    const prior = imageDrawBox(canvas,photoMeasure.image);
-    const ratio = window.devicePixelRatio || 1, rect = canvas.getBoundingClientRect();
-    const width=Math.max(800,Math.round(rect.width*ratio)),height=Math.max(520,Math.round(rect.height*ratio));
-    if(width===canvas.width&&height===canvas.height)return;
-    resizePhotoCanvas();
-    const next=imageDrawBox(canvas,photoMeasure.image);
-    if(prior.scale>0&&next.scale>0){
-      // Transform markers in image coordinates, preserving scale across phone rotation.
-      for(const key of ['calibration','length','width']){
-        photoMeasure.points[key]=photoMeasure.points[key].map(p=>({x:next.x+(p.x-prior.x)/prior.scale*next.scale,y:next.y+(p.y-prior.y)/prior.scale*next.scale}));
-      }
-    }else{
-      photoMeasure.points={calibration:[],length:[],width:[]};setPhotoMeasureMode('calibration');
-    }
-    updatePhotoScaleAndResults();
-    renderPhotoMeasure();
-  });
+  const redraw=()=>{if(photoMeasure.image){resizePhotoCanvas();renderPhotoMeasure();updatePhotoScaleAndResults();}};
+  window.addEventListener('resize',redraw);
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(redraw).observe(els.photoMeasureCanvas);
 }
-
-async function openSoleCamera() {
+async function openSoleCamera(){
   if(window.ASTOR_DEMO_ONLY)return;
-  if (!navigator.mediaDevices?.getUserMedia) {
-    setSoleCameraStatus('Camara no disponible en este navegador');
-    return;
-  }
-  closeSoleCamera();
-  try {
-    soleCamera.stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: 'user',
-        width: { ideal: 1280 },
-        height: { ideal: 720 }
-      },
-      audio: false
-    });
-    els.soleCameraVideo.srcObject = soleCamera.stream;
-    await els.soleCameraVideo.play();
-    setSoleCameraStatus('Apoya el pie dentro del contorno');
-    startSoleDetection();
-  } catch (error) {
-    setSoleCameraStatus('No se pudo abrir la camara');
-  }
+  if(!navigator.mediaDevices?.getUserMedia){setSoleCameraStatus('Cámara no disponible. Puedes elegir una fotografía.');return;}
+  closeSoleCamera();const token=soleCamera.openToken,caseId=activeRecord()?.id;
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
+    if(token!==soleCamera.openToken||caseId!==activeRecord()?.id){stream.getTracks().forEach(t=>t.stop());return;}
+    soleCamera.stream=stream;els.soleCameraVideo.srcObject=stream;await els.soleCameraVideo.play();
+    if(token!==soleCamera.openToken)return;
+    setSoleCameraStatus('Alinea visualmente la planta. Captura manual.');startSoleDetection();
+  }catch(error){if(token!==soleCamera.openToken)return;closeSoleCamera();setSoleCameraStatus('Cámara no disponible o permiso denegado. Elige una fotografía.');}
 }
-
-function closeSoleCamera() {
-  stopSoleDetection();
-  if (soleCamera.stream) {
-    soleCamera.stream.getTracks().forEach(track => track.stop());
-    soleCamera.stream = null;
-  }
-  if (els.soleCameraVideo) els.soleCameraVideo.srcObject = null;
-  soleCamera.autoCapture = false;
-  soleCamera.stableFrames = 0;
-  setSoleCameraStatus('Camara cerrada');
+function closeSoleCamera(){
+  soleCamera.openToken++;stopSoleDetection();
+  if(soleCamera.stream){soleCamera.stream.getTracks().forEach(t=>t.stop());soleCamera.stream=null;}
+  if(els.soleCameraVideo)els.soleCameraVideo.srcObject=null;
+  setSoleCameraStatus('Cámara cerrada');
 }
-
-function setSoleCameraStatus(text) {
-  if (els.soleCameraStatus) els.soleCameraStatus.textContent = text;
+function setSoleCameraStatus(text){if(els.soleCameraStatus)els.soleCameraStatus.textContent=text;}
+function startSoleDetection(){stopSoleDetection();soleCamera.detectTimer=window.setInterval(analyzeSoleFrame,650);}
+function stopSoleDetection(){if(soleCamera.detectTimer){window.clearInterval(soleCamera.detectTimer);soleCamera.detectTimer=null;}}
+function analyzeSoleFrame(){
+  const video=els.soleCameraVideo;if(!video||video.readyState<2)return;
+  const sample=document.createElement('canvas');sample.width=96;sample.height=96;
+  const ctx=sample.getContext('2d');
+  try{ctx.drawImage(video,0,0,96,96);
+    const status=ASTOR_MEASURE.frameQuality(ctx.getImageData(0,0,96,96).data);
+    setSoleCameraStatus(status==='contrast'?'Luz y contraste suficientes para revisar visualmente. No se detectan pies. Captura manual.':'Revisa la iluminación y el encuadre. Captura manual.');
+  }catch{setSoleCameraStatus('Vista previa sin indicador de luz. Captura manual.');}
 }
-
-function startSoleDetection() {
-  stopSoleDetection();
-  soleCamera.detectTimer = window.setInterval(analyzeSoleFrame, 650);
+function captureSolePhoto(){
+  const video=els.soleCameraVideo,caseId=activeRecord()?.id;
+  if(!video||!soleCamera.stream||video.readyState<2||!video.videoWidth||!video.videoHeight){setSoleCameraStatus('Abre la cámara antes de capturar.');return;}
+  const capture=document.createElement('canvas');capture.width=video.videoWidth;capture.height=video.videoHeight;
+  capture.getContext('2d').drawImage(video,0,0);
+  resetPhotoMeasure(caseId);const token=photoMeasure.loadToken,image=new Image();
+  image.onload=()=>{setMeasureImage(image,{source:'captura plantar visual',view:'plantar',caseId,token});if(token===photoMeasure.loadToken)setSoleCameraStatus('Captura plantar visual. No es apta para calibrar.');};
+  image.src=capture.toDataURL('image/jpeg',.92);closeSoleCamera();
 }
-
-function stopSoleDetection() {
-  if (soleCamera.detectTimer) {
-    window.clearInterval(soleCamera.detectTimer);
-    soleCamera.detectTimer = null;
-  }
-}
-
-function analyzeSoleFrame() {
-  const video = els.soleCameraVideo;
-  if (!video || video.readyState < 2) return;
-  const sample = document.createElement('canvas');
-  sample.width = 96;
-  sample.height = 96;
-  const ctx = sample.getContext('2d');
-  ctx.drawImage(video, 0, 0, sample.width, sample.height);
-  const data = ctx.getImageData(0, 0, sample.width, sample.height).data;
-  let total = 0;
-  let totalSq = 0;
-  for (let index = 0; index < data.length; index += 4) {
-    const value = (data[index] + data[index + 1] + data[index + 2]) / 3;
-    total += value;
-    totalSq += value * value;
-  }
-  const count = data.length / 4;
-  const mean = total / count;
-  const variance = totalSq / count - mean * mean;
-  const looksUsable = mean > 35 && mean < 230 && variance > 280;
-
-  if (looksUsable) {
-    soleCamera.stableFrames += 1;
-    setSoleCameraStatus(soleCamera.autoCapture ? `Pie detectado, mantente quieto ${soleCamera.stableFrames}/3` : 'Pie detectado dentro del visor');
-  } else {
-    soleCamera.stableFrames = 0;
-    setSoleCameraStatus('Alinea el pie dentro del contorno y mejora la luz');
-  }
-
-  if (soleCamera.autoCapture && soleCamera.stableFrames >= 3) {
-    soleCamera.autoCapture = false;
-    captureSolePhoto();
-  }
-}
-
-function captureSolePhoto() {
-  const video = els.soleCameraVideo;
-  if (!video || video.readyState < 2) {
-    setSoleCameraStatus('Abre la camara antes de capturar');
-    return;
-  }
-  const capture = document.createElement('canvas');
-  capture.width = video.videoWidth || 1280;
-  capture.height = video.videoHeight || 720;
-  capture.getContext('2d').drawImage(video, 0, 0, capture.width, capture.height);
-  const image = new Image();
-  image.onload = () => {
-    photoMeasure.image = image;
-    photoMeasure.points.calibration = [];
-    photoMeasure.points.length = [];
-    photoMeasure.points.width = [];
-    photoMeasure.scaleCmPerPx = null;
-    els.photoMeasureEmpty.hidden = true;
-    resizePhotoCanvas();
-    renderPhotoMeasure();
-    setPhotoMeasureMode('calibration');
-    setSoleCameraStatus('Captura lista para medir');
-  };
-  image.src = capture.toDataURL('image/jpeg', .92);
-}
-
-function bindSoleCamera() {
-  els.openSoleCamera?.addEventListener('click', openSoleCamera);
-  els.closeSoleCamera?.addEventListener('click', closeSoleCamera);
-  els.captureSolePhoto?.addEventListener('click', captureSolePhoto);
-  els.autoSoleCapture?.addEventListener('click', () => {
-    if (!soleCamera.stream) {
-      openSoleCamera().then(() => {
-        soleCamera.autoCapture = true;
-        soleCamera.stableFrames = 0;
-      });
-      return;
-    }
-    soleCamera.autoCapture = true;
-    soleCamera.stableFrames = 0;
-    setSoleCameraStatus('Captura automatica activa');
-  });
+function bindSoleCamera(){
+  els.openSoleCamera?.addEventListener('click',openSoleCamera);
+  els.closeSoleCamera?.addEventListener('click',closeSoleCamera);
+  els.captureSolePhoto?.addEventListener('click',captureSolePhoto);
+  window.addEventListener('pagehide',closeSoleCamera);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)closeSoleCamera();});
+  document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.section!=='medir-foto')closeSoleCamera();}));
 }
 
 async function init() {
@@ -1384,20 +1233,7 @@ async function init() {
     });
   }
 
-  document.querySelector('#copyLeftToRight').addEventListener('click', () => {
-    const record = activeRecord();
-    if (!record || ASTOR_FLOW.released(record)) return;
-    if(!confirm('Solo copia si las medidas de ambos pies fueron verificadas independientemente. ¿Confirmas?'))return;
-    record.checks.qcBothFeet=false;record.checks.finalConfirmation=false;
-    record.fields.rightLengthCm = record.fields.leftLengthCm || '';
-    record.fields.rightMttWidthCm = record.fields.leftMttWidthCm || '';
-    record.fields.rightHeelWidthCm = record.fields.leftHeelWidthCm || '';
-    record.fields.rightShoeSize = record.fields.leftShoeSize || '';
-    record.fields.rightArch = record.fields.leftArch || '';
-    record.checks.fabricationProposalApproved=false;
-    loadActiveIntoUi();
-    scheduleSave();
-  });
+
 
   document.querySelector('#exportBtn').addEventListener('click', exportActiveRecord);
   document.querySelector('#demoRecordBtn')?.addEventListener('click', createDemoRecord);

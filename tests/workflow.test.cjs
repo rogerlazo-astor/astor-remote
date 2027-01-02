@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const flow=require('../workflow.rules.js');
+const measure=require('../measurement.rules.js');
 const context={window:{},console};
 vm.runInNewContext(fs.readFileSync(require.resolve('../js/engines/fabrication.engine.js'),'utf8'),context);
 const engine=context.window.ASTOR_FABRICATION_ENGINE;
@@ -13,6 +14,8 @@ function ready(){
   for(const k of ['consentRemoteEvaluation','consentHealthData','consentPhotosVideos','consentCommunication','consentTerms','qcPhotosSharp','qcFullFoot','qcReferenceVisible','qcCameraParallel','qcBothFeet','qcGaitReady','finalConfirmation','fabricationProposalApproved','receptionFinalConfirmation'])r.checks[k]=true;
   r.files.prescription=file('application/pdf');r.files.gaitVideo=file('video/mp4');
   for(const side of ['left','right'])for(const view of ['Dorsal','Plantar','Medial'])r.files[side+view]=file('image/png');
+  assert(measure.verify(r,{reviewer:r.fields.clinicalReviewer,leftSource:'Patrón izquierdo de prueba',rightSource:'Patrón derecho de prueba'}));
+  r.checks.fabricationProposalApproved=true;r.checks.receptionFinalConfirmation=true;
   r.fabricationProposal=engine.evaluate(r);
   return r;
 }
@@ -44,3 +47,6 @@ test('modalidad con orden conserva receta legible como requisito',()=>{const r=r
 test('evaluación sin orden exige cinco vistas de ambos pies y video',()=>{const r=ready();r.fields.carePath='remote-eval';delete r.files.prescription;assert.equal(flow.capture(r).ready,false);for(const side of ['left','right'])for(const v of ['Lateral','Posterior'])r.files[side+v]=file('image/png');assert.equal(flow.capture(r).ready,true);delete r.files.gaitVideo;assert.equal(flow.capture(r).ready,false);});
 test('sin orden, la captura completa no autoriza fabricación sin decisión funcional específica',()=>{const r=paid();r.fields.carePath='remote-eval';delete r.files.prescription;for(const side of ['left','right'])for(const v of ['Lateral','Posterior'])r.files[side+v]=file('image/png');assert.equal(flow.capture(r).ready,true);assert.equal(flow.review(r).ready,false);assert.equal(flow.markReleased(r).ok,false);r.fields.remoteAssessmentNotes='Fundamento ficticio para prueba de reglas';r.checks.remoteAssessmentConfirmed=true;assert.equal(flow.review(r).ready,true);assert.equal(flow.markReleased(r).ok,true);});
 test('sin orden con bandera de alerta no se libera ni con decisión documentada',()=>{const r=paid();r.fields.carePath='remote-eval';delete r.files.prescription;for(const side of ['left','right'])for(const v of ['Lateral','Posterior'])r.files[side+v]=file('image/png');r.fields.remoteAssessmentNotes='Prueba';r.checks.remoteAssessmentConfirmed=true;r.checks.hasWound=true;assert.equal(flow.markReleased(r).ok,false);});
+
+test('medidas anotadas o estimadas no bastan para revisión y liberación',()=>{const r=paid();delete r.measurementReview;assert(flow.capture(r).ready);assert(!flow.review(r).ready);assert(!flow.markReleased(r).ok);});
+test('cambio de medida invalida instantánea de revisión incluso si una interfaz omite invalidar',()=>{const r=paid();r.fields.leftLengthCm=26;assert(!flow.release(r).ready);assert(!flow.markReleased(r).ok);});

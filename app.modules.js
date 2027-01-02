@@ -459,7 +459,8 @@
 <p><strong>Hallazgos:</strong> ${selectedPosture.length ? esc(selectedPosture.join(", ")) : "Sin hallazgos marcados."}</p>
 <p><strong>Resumen profesional:</strong> ${esc(record.fields?.posturalClinicalSummary || record.fields?.posturalNotes || "Pendiente de revisión.")}</p>
 
-<h2>Medidas y fabricación</h2>
+<h2>Medidas anotadas y propuesta</h2>
+<p>${window.ASTOR_MEASURE?.isVerified(record)?"Verificadas en piloto local; no autorización del servidor.":"Pendientes de verificación profesional. No utilizar para fabricar."}</p>
 <table>
   <tr><td>Largo pie izquierdo</td><td>${esc(record.fields?.leftLengthCm || "—")} cm</td></tr>
   <tr><td>Largo pie derecho</td><td>${esc(record.fields?.rightLengthCm || "—")} cm</td></tr>
