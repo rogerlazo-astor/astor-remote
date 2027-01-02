@@ -15,7 +15,7 @@
 <div class="heading"><div><p class="eyebrow" id="roleLabel"></p><h1 id="portalTitle"></h1></div><button id="refresh">Actualizar</button></div>
 <div id="patient" hidden>
  <section class="card"><h2>1. Adjunta la orden de prueba</h2><p>Procura que se vea completa, con buena iluminación, sin cortes ni sombras. Para este piloto utiliza un archivo ficticio.</p>
- <form id="uploadForm">
+ <p id="admissionNotice" class="subtle" role="status"></p><form id="uploadForm">
   <label>Sede de referencia<select id="site" required><option value="">Selecciona</option><option value="arica">Arica</option><option value="iquique">Iquique</option><option value="national">Otra región (tarifa por confirmar)</option></select></label>
   <label class="drop">Documento de prueba<input id="file" type="file" accept="image/jpeg,image/png,application/pdf" required><span>JPG, PNG o PDF · máximo 10 MB</span></label>
   <div id="localPreview" hidden><img id="previewImage" alt="Vista previa del documento de prueba"></div>

@@ -5,11 +5,11 @@ const names={quoted:'Cotizado',reviewed:'Revisado (ficticio)',accepted:'Aceptado
 const actionNames={review:'revisión de medidas',accept:'aceptación',pay:'conciliación de abono',release:'recepción en laboratorio',manufacture:'lote de fabricación',qa:'control de calidad',docs:'paquete documental',handover:'salida',receive:'confirmación de entrega'};
 const actionBy={quoted:['review','reviewer'],reviewed:['accept','reviewer'],accepted:['pay','cashier'],paid:['release','lab'],released:['manufacture','lab'],manufacturing:['qa','qa'],qa_passed:['docs','dispatch'],docs_ready:['handover','dispatch'],dispatched:['receive','dispatch'],handed_over:['receive','dispatch']};
 const clp=new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0});
-let token=null,expiry=0,epoch=0,busy=false,context=null,orders=[],selected=null,timer,proofUrls=[];
+let token=null,expiry=0,epoch=0,busy=false,context=null,orders=[],selected=null,timer,proofUrls=[],admission=null;
 function clearProof(){for(const u of proofUrls)URL.revokeObjectURL(u);proofUrls=[];}
 const el=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
 const say=(text,error=false)=>{$('status').textContent=text;$('status').classList.toggle('error',error)};
-function clear(){clearProof();epoch++;token=null;expiry=0;context=null;orders=[];selected=null;clearTimeout(timer);$('orders').replaceChildren();$('actionPanel').replaceChildren();$('detail').hidden=true;$('portal').hidden=true;$('login').hidden=false;$('logout').hidden=true;$('signin').reset();busy=false;for(const x of $('signin').querySelectorAll('input,button'))x.disabled=!cfg;}
+function clear(){clearProof();epoch++;token=null;expiry=0;context=null;orders=[];selected=null;admission=null;$('admissionAdmin').hidden=true;$('admissionList').replaceChildren();$('admissionForm').reset();$('admissionTargetWrap').hidden=true;$('admissionSummary').textContent='';clearTimeout(timer);$('orders').replaceChildren();$('actionPanel').replaceChildren();$('detail').hidden=true;$('portal').hidden=true;$('login').hidden=false;$('logout').hidden=true;$('signin').reset();busy=false;for(const x of $('signin').querySelectorAll('input,button'))x.disabled=!cfg;}
 function touch(){if(token){clearTimeout(timer);timer=setTimeout(()=>{clear();say('Sesión cerrada por inactividad.')},15*60*1000)}}
 document.addEventListener('pointerdown',touch);document.addEventListener('keydown',touch);
 async function request(path,{auth=true,data}={}){
@@ -20,6 +20,7 @@ async function request(path,{auth=true,data}={}){
  if(!r.ok){if(r.status===401&&auth)clear();throw Error('Operación bloqueada o versión desactualizada. Actualiza y revisa el estado.');}return body;
 }
 const rpc=(name,data={})=>request('/rest/v1/rpc/astor_order_pilot_'+name,{data});
+const arpc=(name,data={})=>request('/rest/v1/rpc/astor_pilot_admission_'+name,{data});
 const mrpc=(name,data={})=>request('/rest/v1/rpc/astor_measure_pilot_'+name,{data});
 async function showProof(o,panel){
  const stamp=epoch,v=await mrpc('read',{p_id:o.id}),e=v.evidence;
@@ -46,15 +47,28 @@ const choose=(sel,items,prompt)=>{const prior=sel.value;sel.replaceChildren(new 
 async function load(){
  const c=await rpc('context');if(c?.mode!=='synthetic-only'||!Array.isArray(c.roles)||!c.roles.length)throw Error('Cuenta no habilitada para pedidos.');
  const rows=await rpc('list');if(!Array.isArray(rows))throw Error('Cola no disponible.');context=c;orders=rows;$('roles').textContent='Roles de prueba: '+c.roles.join(' · ');
- $('newCard').hidden=!c.roles.includes('reviewer');choose($('rx'),c.candidates.map(x=>[x.id,x.site+' · '+x.id.slice(0,8)]),'Selecciona receta');
+ admission=null;$('admissionAdmin').hidden=true;$('admissionList').replaceChildren();
+ try{admission=await arpc('status');}catch{}
+ $('admissionSummary').textContent=admission?.accepting===true?'Recepción de prueba habilitada para invitados.':'Nuevas recetas y pedidos pausados. La cola existente sigue disponible.';
+ if(c.roles.includes('admin')&&admission?.admin===true){$('admissionAdmin').hidden=false;$('admissionState').textContent=(admission.accepting?'Abierta':'Pausada')+' · versión '+admission.version;for(const row of admission.admissions||[])$('admissionList').append(el('p',row.user_id+' · '+(row.enabled?'Autorizado':'Retirado'),'subtle'));}
+ $('newCard').hidden=!c.roles.includes('reviewer')||admission?.accepting!==true;choose($('rx'),c.candidates.map(x=>[x.id,x.site+' · '+x.id.slice(0,8)]),'Selecciona receta');
  for(const r of ['cashier','lab','qa','dispatch'])choose($(r),c.operators.filter(x=>x.role===r).map(x=>[x.user_id,r+' · '+x.user_id.slice(-8)]),'Selecciona '+r);
  const root=$('orders');root.replaceChildren();if(!rows.length)root.append(el('p','No hay pedidos asignados.','subtle'));
  for(const o of rows){const row=el('article','','queue-order'),d=el('div','');d.append(el('strong','Pedido '+o.id.slice(0,8)),el('small',(names[o.status]||o.status)+' · '+clp.format(o.quote.totalCLP)+' · v'+o.version));const b=el('button','Abrir');b.addEventListener('click',()=>run(async()=>{selected=o.id;await openOrder()}));row.append(d,b);root.append(row)}
  if(selected&&rows.some(o=>o.id===selected))await openOrder();else{selected=null;$('detail').hidden=true;}
 }
 $('refresh').addEventListener('click',()=>run(async()=>{await load();say('Pedidos actualizados.')}));
+$('admissionAction').addEventListener('change',()=>{$('admissionTargetWrap').hidden=!['admit','withdraw'].includes($('admissionAction').value);});
+$('admissionForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
+ if(!admission?.admin||!context?.roles.includes('admin')||!$('admissionConfirm').checked)throw Error('Confirma la operación de prueba.');
+ const op=$('admissionAction').value,target=['admit','withdraw'].includes(op)?$('admissionTarget').value.trim():null;
+ if(target&&!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(target))throw Error('Identificador de prueba inválido.');
+ await arpc('change',{p_version:admission.version,p_action:op,p_target:target,p_reason:'TEST-'+op.toUpperCase()+'-MANUAL'});
+ $('admissionForm').reset();$('admissionTargetWrap').hidden=true;await load();say('Control de acceso actualizado. Los pedidos existentes no se modificaron.');
+})});
 $('kind').addEventListener('change',()=>$('liftFields').hidden=$('kind').value!=='heel_lift_only');
 $('create').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
+ if(admission?.accepting!==true)throw Error('Recepción pausada. Actualiza antes de crear.');
  const row=context?.candidates.find(x=>x.id===$('rx').value),kind=$('kind').value;if(!row||!$('rxConfirmed').checked)throw Error('Selecciona y verifica una receta ficticia.');
  const p_rx={documentType:'prescription',readable:true,explicit:true,conflict:false,unmappedInstructions:false,site:row.site,kind,side:kind==='traditional'?'both':$('side').value,quantity:kind==='traditional'?2:1};
  if(kind==='heel_lift_only'){p_rx.heightRole='prescribed_heel_lift';p_rx.heightMm=Number($('height').value);}
