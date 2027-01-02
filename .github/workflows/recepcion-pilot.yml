@@ -1,7 +1,7 @@
 name: Verificar piloto ASTOR Remote
 on:
   pull_request:
-    branches: ['recovery/astor-remote-20261230', 'pilot/recepcion-segura-20270101', 'pilot/cotizacion-segura-20270101', 'pilot/medicion-segura-20270102', 'pilot/pedido-seguro-20270102', 'pilot/identidad-lbm-20270102', 'pilot/integracion-local-20270102', 'pilot/panel-equipo-20270102', 'pilot/evidencia-medicion-20270102','pilot/recuperacion-evidencia-20270102','pilot/cotejo-servidor-20270102','pilot/acceso-privado-20270102']
+    branches: ['recovery/astor-remote-20261230', 'pilot/recepcion-segura-20270101', 'pilot/cotizacion-segura-20270101', 'pilot/medicion-segura-20270102', 'pilot/pedido-seguro-20270102', 'pilot/identidad-lbm-20270102', 'pilot/integracion-local-20270102', 'pilot/panel-equipo-20270102', 'pilot/evidencia-medicion-20270102','pilot/recuperacion-evidencia-20270102','pilot/cotejo-servidor-20270102','pilot/acceso-privado-20270102','pilot/entorno-reproducible-20270102']
   workflow_dispatch:
 jobs:
   verify:
@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node scripts/build-pattern-offline.mjs --check
       - run: node --test tests/*.test.cjs tests/*.test.mjs
       - run: npm ci --prefix tests/intake-local
       - run: npm test --prefix tests/intake-local
@@ -24,3 +25,4 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/astor-browser/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node tests/measurement-browser-smoke.cjs
           NODE_PATH="$RUNNER_TEMP/astor-browser/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node tests/order-document-browser.cjs
           NODE_PATH="$RUNNER_TEMP/astor-browser/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node tests/lbm-brand-browser.cjs
+          NODE_PATH="$RUNNER_TEMP/astor-browser/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node tests/pattern-offline-browser.cjs
