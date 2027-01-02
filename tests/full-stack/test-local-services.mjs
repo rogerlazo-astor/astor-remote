@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash,randomUUID} from 'node:crypto';
+import {createVerifier} from './trusted-verifier.mjs';
 import {exportCase} from './recovery-bundle.mjs';
 import {createServer} from 'node:http';
 import {existsSync,statSync} from 'node:fs';
@@ -30,6 +31,9 @@ const pass=process.env.ASTOR_RECOVERY_TEST_PASSWORD||'Test-Only!'+randomUUID();
 const roles=['reviewer','reviewer2','patient','patient2','cashier','cashier2','lab','qa','dispatch','admin'];
 const users={},tokens={};
 const apiOrigin=api.origin;
+const verify=createVerifier({origin:apiOrigin,anon,service});
+const verified=(role,o,e,phase)=>verify(tokens[role],{orderId:o.id,version:Number(o.version),evidenceId:e.id,phase});
+async function rejects(p){try{await p;return false}catch{return true}}
 async function req(path,{method='GET',token=null,key=anon,body,headers={}}={}){
  const u=new URL(path,apiOrigin);assert.equal(u.origin,apiOrigin);
  const opts={method,headers:{apikey:key,...token?{Authorization:'Bearer '+token}:{},...headers}};
@@ -45,7 +49,7 @@ const sameBytes=(a,b)=>createHash('sha256').update(a).digest('hex')===createHash
 try{
  const version=(await q('show server_version')).rows[0].server_version;check(version.startsWith('17.'),'PostgreSQL real v17 (no PGlite)');
  await q(readFileSync(new URL('tests/full-stack/bootstrap.sql',root),'utf8'));
- for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql','supabase/staging/astor_measure_evidence_pilot.sql']){
+ for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql','supabase/staging/astor_measure_evidence_pilot.sql','supabase/staging/astor_trusted_evidence_pilot.sql']){
   await q(readFileSync(new URL(f,root),'utf8'));console.log('MIGRATION LOCAL',f);
  }
  await q("notify pgrst, 'reload schema'");
@@ -125,6 +129,12 @@ try{
   const v=await prepareEvidence(o,patient,role,otherPatient);
   const p={p_id:o.id,p_version:v.orderVersion,p_evidence:v.evidence.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_left:review.left,p_right:review.right};
   check(denied(await mrpc(role,'review',{...p,p_left_sha:hashes.right})),'Hash no coincide con original de lado');
+  check(denied(await mrpc(role,'review',p)),'Revisión directa con hashes correctos pero sin servidor bloqueada');
+  check(denied(await rpc(role,'astor_trusted_pilot_prepare',{p_id:o.id,p_version:v.orderVersion,p_evidence:v.evidence.id,p_actor:users[role],p_phase:'review'})),'RPC privilegiado inaccesible al revisor');
+  const orderVersion={...o,version:v.orderVersion};
+  check(await rejects(verified(patient,orderVersion,v.evidence,'review')),'Paciente no solicita cotejo privilegiado');
+  check(await rejects(verified(role,{...orderVersion,version:1},v.evidence,'review')),'Cotejo con versión obsoleta denegado');
+  check((await verified(role,orderVersion,v.evidence,'review')).verified===true,'Servidor descarga y comprueba los dos SHA originales con JWT profesional');
   const attempts=await Promise.all([1,2].map(()=>mrpc(role,'review',p)));
   check(attempts.filter(x=>x.ok).length===1,'Dos sesiones HTTP: única revisión vinculada');
   o=attempts.find(x=>x.ok).json;check(o.technical.evidenceId===v.evidence.id,'Revisión exacta vinculada al pedido');
@@ -142,6 +152,9 @@ try{
  check(denied(await step('lab',oa,'release',{receiptRef:'TEST-REC'})),'Liberación anterior sin cotejo de evidencia bloqueada');
  const releasePayload=async o=>{const v=need(await medRead('lab',o.id),'lab evidencia');for(const side of ['left','right']){const b=await readMed('lab',v.evidence[side+'Path']);assert(b.ok&&sameBytes(b.bytes,pattern[side]));}return {p_id:o.id,p_version:o.version,p_evidence:v.evidence.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_receipt:'TEST-REC'}};
  const payload=await releasePayload(oa);
+ check(denied(await mrpc('lab','release',payload)),'Liberación directa con hashes correctos pero sin servidor bloqueada');
+ check(await rejects(verified('reviewer',oa,proofs.get(oa.id),'release')),'Revisor no suplanta al laboratorio');
+ check((await verified('lab',oa,proofs.get(oa.id),'release')).verified===true,'Servidor coteja bytes con JWT laboratorio antes de liberar');
  const releaseAttempts=await Promise.all([1,2].map(()=>mrpc('lab','release',payload)));
  check(releaseAttempts.filter(x=>x.ok).length===1,'Liberación concurrente única');oa=releaseAttempts.find(x=>x.ok).json;
  oa=need(await step('lab',oa,'manufacture',{batchRef:'TEST-BATCH'}),'lote');
@@ -155,11 +168,19 @@ try{
  check(oa.status==='delivered'&&oa.documents.mode==='synthetic_not_dte','Recorrido real API completo sin operación externa');
  // Simulate a missing original through authorized service API in isolated test only.
  const e2=proofs.get(ob.id);
+ check((await verified('lab',ob,e2,'release')).verified===true,'Segundo pedido cotejado antes de simular pérdida');
  const gone=await req('/storage/v1/object/astor-measure-pilot/'+e2.rightPath,{method:'DELETE',key:service,token:service});
  check(gone.ok&&!(await readMed('lab',e2.rightPath)).ok,'Original faltante no se descarga');
  check(denied(await mrpc('lab','release',{p_id:ob.id,p_version:ob.version,p_evidence:e2.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_receipt:'TEST-REC'})),'Falta original: servidor impide liberación');
  need(await req('/storage/v1/object/astor-measure-pilot/'+e2.rightPath,{method:'POST',key:service,token:service,body:pattern.right,headers:{'Content-Type':'image/png','x-upsert':'false'}}),'restaurar bytes sintéticos');
  check((await readMed('lab',e2.rightPath)).ok,'Original sintético recuperado en Storage (no restauración total de base)');
+ const releaseB={p_id:ob.id,p_version:ob.version,p_evidence:e2.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_receipt:'TEST-REC'};
+ check(denied(await mrpc('lab','release',releaseB)),'Recrear objeto con iguales bytes invalida el cotejo anterior');
+ need(await req('/storage/v1/object/astor-measure-pilot/'+e2.rightPath,{method:'PUT',key:service,token:service,body:pattern.left,headers:{'Content-Type':'image/png','x-upsert':'true'}}),'simular mutación privilegiada');
+ check(await rejects(verified('lab',ob,e2,'release')),'Objeto presente con bytes diferentes no obtiene cotejo');
+ check(denied(await mrpc('lab','release',releaseB)),'Hash declarado correcto no libera bytes alterados');
+ need(await req('/storage/v1/object/astor-measure-pilot/'+e2.rightPath,{method:'PUT',key:service,token:service,body:pattern.right,headers:{'Content-Type':'image/png','x-upsert':'true'}}),'restaurar patrón exacto');
+ check((await verified('lab',ob,e2,'release')).verified===true,'Cotejo nuevo obtiene hashes correctos tras reparación');
  // Revoke memberships WITHOUT replacing previously issued JWTs.
  await q("update public.astor_intake_members set active=false where user_id=$1",[users.patient2]);
  check(!(await download('patient2',b.path)).ok,'Revocación de paciente impide bytes usando JWT antiguo');
@@ -181,7 +202,16 @@ try{
  // Exercise the ACTUAL patient/reviewer recepcion.html UI with the same real
  // local API. Inject an ephemeral loopback-only config; never edit repo credentials.
  const {chromium}=require('playwright'),siteRoot=fileURLToPath(root),mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg','.svg':'image/svg+xml'};
- const web=createServer((request,response)=>{
+ const web=createServer(async (request,response)=>{
+  if(request.url==='/__astor/verify'){
+   response.setHeader('Content-Type','application/json');response.setHeader('Cache-Control','no-store');
+   try{
+    if(request.method!=='POST'||request.headers.origin!=='http://127.0.0.1:'+web.address().port||!request.headers.authorization?.startsWith('Bearer '))throw Error('Solicitud no autorizada');
+    const chunks=[];let length=0;for await(const chunk of request){length+=chunk.length;if(length>2048)throw Error('Solicitud demasiado grande');chunks.push(chunk);}
+    const result=await verify(request.headers.authorization.slice(7),JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    response.end(JSON.stringify(result));
+   }catch{response.statusCode=403;response.end(JSON.stringify({verified:false}));}return;
+  }
   const pathname=new URL(request.url,'http://127.0.0.1').pathname;
   if(pathname==='/recepcion.config.js'){
    response.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'});
@@ -189,7 +219,7 @@ try{
   }
   const file=resolve(siteRoot,'.'+pathname);if(!file.startsWith(siteRoot)||!existsSync(file)||!statSync(file).isFile()){response.writeHead(404);response.end();return;}
   response.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
-  if(['/recepcion.html','/pedido-equipo.html','/medicion-piloto.html'].includes(pathname))response.end(readFileSync(file,'utf8').replace('connect-src https://*.supabase.co;','connect-src http://127.0.0.1:54321;'));
+  if(['/recepcion.html','/pedido-equipo.html','/medicion-piloto.html'].includes(pathname))response.end(readFileSync(file,'utf8').replace('connect-src https://*.supabase.co;','connect-src \'self\' http://127.0.0.1:54321;'));
   else response.end(readFileSync(file));
  });
  await new Promise(r=>web.listen(0,'127.0.0.1',r));const webOrigin='http://127.0.0.1:'+web.address().port;
@@ -252,6 +282,7 @@ try{
   await switchUI('qa');await nextUI('QA conforme',['identity','dimensions','finish','packaging']);
   await switchUI('dispatch');await nextUI('Documentos preparados');await nextUI('Retirado');await nextUI('Entrega confirmada');
   const actual=(await q('select status,version,documents from astor_order_private.orders where id=$1',[orderId])).rows[0];check(actual.status==='delivered'&&Number(actual.version)===12&&actual.documents.mode==='synthetic_not_dte','Interfaz de equipo: cinco roles y recorrido completo a entrega, respaldado en Postgres');
+  const proofRows=(await q('select trusted_review,trusted_release from astor_order_private.measure_evidence where order_id=$1',[orderId])).rows[0];check(proofRows.trusted_review.phase==='review'&&proofRows.trusted_release.phase==='release'&&proofRows.trusted_review.actor===users.reviewer&&proofRows.trusted_release.actor===users.lab,'Interfaz obtiene dos cotejos confiables registrados por servidor');
   const tech=(await q('select technical from astor_order_private.orders where id=$1',[orderId])).rows[0].technical;check(tech.leftSha===hashes.left&&tech.rightSha===hashes.right&&tech.left.source==='TEST-REGLE-LEFT'&&tech.evidenceRevision===1,'Entrega conserva evidencia y medición independiente de cada lado');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));check(true,'Portal de pedidos se adapta a pantalla móvil');
   await page.locator('#logout').click();await page.locator('[name=email]').fill('astor-ci-patient@example.com');await page.locator('[name=password]').fill(pass);await page.locator('#signin button').click();

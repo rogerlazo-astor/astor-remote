@@ -90,6 +90,14 @@ async function actionForm(o){
     case 'handover':p=o.delivery_mode==='shipping'?{carrier:o.carrier,trackingRef:ref(o,'TRACK'),date:day}:{pickupRef:ref(o,'PICK'),date:day};break;
     case 'receive':p={receiptRef:ref(o,'RECEIVED'),date:day};break;
    }
+   if(action==='review'||action==='release'){
+    if(cfg.supabaseUrl!=='http://127.0.0.1:54321')throw Error('Cotejo de servidor no habilitado. Piloto cerrado para este paso.');
+    if(!token||Date.now()>=expiry)throw Error('Sesión vencida.');
+    const before=epoch;
+    const r=await fetch('/__astor/verify',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({orderId:o.id,version:Number(o.version),evidenceId:proof.id,phase:action}),cache:'no-store',redirect:'error'});
+    if(before!==epoch)throw Error('Sesión cambió.');
+    if(!r.ok||!(await r.json()).verified)throw Error('Servidor no pudo comprobar los originales. No se registró el paso.');
+   }
    if(action==='review'){await mrpc('review',{p_id:o.id,p_version:o.version,p_evidence:proof.id,p_left_sha:proof.leftSha,p_right_sha:proof.rightSha,p_left:p.left,p_right:p.right});}else if(action==='release'){await mrpc('release',{p_id:o.id,p_version:o.version,p_evidence:proof.id,p_left_sha:proof.leftSha,p_right_sha:proof.rightSha,p_receipt:p.receiptRef});}else await rpc('transition',{p_id:o.id,p_version:o.version,p_action:action,p});await load();say('Paso de prueba registrado. No se realizó ninguna operación real.');
   })});panel.append(form);
  }else panel.append(el('p','Siguiente paso: '+(a?a[1]:'ninguno')+'. Actualiza después de que el operador asignado lo complete.','subtle'));

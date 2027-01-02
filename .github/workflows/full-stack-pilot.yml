@@ -1,7 +1,7 @@
 name: Piloto ASTOR — servicios reales locales
 on:
   pull_request:
-    branches: ['pilot/identidad-lbm-20270102','pilot/integracion-local-20270102','pilot/panel-equipo-20270102','pilot/evidencia-medicion-20270102']
+    branches: ['pilot/identidad-lbm-20270102','pilot/integracion-local-20270102','pilot/panel-equipo-20270102','pilot/evidencia-medicion-20270102','pilot/recuperacion-evidencia-20270102']
   workflow_dispatch:
 permissions:
   contents: read
