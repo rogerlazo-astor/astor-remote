@@ -1,0 +1,170 @@
+// Real GoTrue/Auth + Storage + PostgREST over a disposable local stack only.
+// Refuse ANY endpoint beyond loopback. Never use hosted project/key, never print credentials.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {createHash,randomUUID} from 'node:crypto';
+import {createServer} from 'node:http';
+import {existsSync,statSync} from 'node:fs';
+import {resolve,extname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const require=createRequire(import.meta.url),{Client}=require('pg');
+const root=new URL('../../',import.meta.url);
+const cfg=Object.fromEntries(readFileSync(process.argv[2],'utf8').split(/\r?\n/).flatMap(line=>{
+ const m=line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);if(!m)return [];
+ let v=m[2].trim();if(v.startsWith('"')&&v.endsWith('"'))v=JSON.parse(v);
+ return [[m[1],v]];
+}));
+const api=new URL(cfg.ASTOR_CI_URL||cfg.API_URL), dbUrl=new URL(cfg.ASTOR_CI_DB||cfg.DB_URL);
+const anon=cfg.ASTOR_CI_ANON||cfg.ANON_KEY,service=cfg.ASTOR_CI_SERVICE||cfg.SERVICE_ROLE_KEY;
+function local(u,protocols,port){return ['127.0.0.1','localhost','[::1]'].includes(u.hostname)&&protocols.includes(u.protocol)&&u.port===port&&!u.search&&!u.hash;}
+assert(local(api,['http:'],'54321')&&local(dbUrl,['postgres:','postgresql:'],'54322')&&dbUrl.pathname==='/postgres','Refuse nonlocal stack');
+assert(anon&&service&&anon!==service&&anon.length>30&&service.length>30,'Local keys unavailable');
+const jwtRole=key=>{try{return JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role}catch{return null}};
+assert(jwtRole(anon)==='anon'&&jwtRole(service)==='service_role','Require LOCAL anon/service JWTs, never a production key');
+let count=0;const check=(v,label)=>{assert.ok(v,label);count++;console.log('PASS',label);};
+const db=new Client({connectionString:dbUrl.toString()});await db.connect();
+const q=(s,p=[])=>db.query(s,p);
+const pass='Test-Only!'+randomUUID();
+const roles=['reviewer','reviewer2','patient','patient2','cashier','cashier2','lab','qa','dispatch','admin'];
+const users={},tokens={};
+const apiOrigin=api.origin;
+async function req(path,{method='GET',token=null,key=anon,body,headers={}}={}){
+ const u=new URL(path,apiOrigin);assert.equal(u.origin,apiOrigin);
+ const opts={method,headers:{apikey:key,...token?{Authorization:'Bearer '+token}:{},...headers}};
+ if(body!==undefined){if(Buffer.isBuffer(body))opts.body=body;else {opts.body=JSON.stringify(body);opts.headers['Content-Type']='application/json';}}
+ const r=await fetch(u,opts);const bytes=Buffer.from(await r.arrayBuffer());let json=null;try{json=JSON.parse(bytes.toString('utf8'))}catch{}
+ return {ok:r.ok,status:r.status,json,bytes};
+}
+function need(r,label){if(!r.ok)throw Error(label+' HTTP '+r.status+' '+String(r.json?.message||r.json?.error||r.json?.msg||'').slice(0,150));return r.json;}
+const rest=(role,path,method='GET',body)=>req('/rest/v1/'+path,{method,token:tokens[role],body,headers:{Prefer:'return=representation'}});
+const rpc=(role,name,body)=>rest(role,'rpc/'+name,'POST',body);
+const denied=(r)=>!r.ok;
+const sameBytes=(a,b)=>createHash('sha256').update(a).digest('hex')===createHash('sha256').update(b).digest('hex');
+try{
+ const version=(await q('show server_version')).rows[0].server_version;check(version.startsWith('17.'),'PostgreSQL real v17 (no PGlite)');
+ await q(readFileSync(new URL('tests/full-stack/bootstrap.sql',root),'utf8'));
+ for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql']){
+  await q(readFileSync(new URL(f,root),'utf8'));console.log('MIGRATION LOCAL',f);
+ }
+ await q("notify pgrst, 'reload schema'");
+ for(const role of roles){
+  const email='astor-ci-'+role+'@example.com';
+  const create=need(await req('/auth/v1/admin/users',{method:'POST',key:service,token:service,body:{email,password:pass,email_confirm:true}}),'crear usuario local '+role);
+  users[role]=create.id;assert.match(users[role],/^[a-f0-9-]{36}$/i);
+  const login=need(await req('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password:pass}}),'login local '+role);
+  tokens[role]=login.access_token;
+  const me=need(await req('/auth/v1/user',{token:tokens[role]}),'sesión local '+role);assert.equal(me.id,users[role]);
+  await q('insert into public.astor_profiles values($1,$2)',[users[role],role.startsWith('patient')?'patient':role==='admin'?'admin':'staff']);
+ }
+ check(Object.keys(tokens).length===roles.length,'10 cuentas y sesiones GoTrue locales reales');
+ for(const role of ['reviewer','reviewer2'])await q("insert into public.astor_intake_members(user_id,role,active) values($1,'reviewer',true)",[users[role]]);
+ for(const [p,r] of [['patient','reviewer'],['patient2','reviewer2']])await q("insert into public.astor_intake_members(user_id,role,active,reviewer_id) values($1,'patient',true,$2)",[users[p],users[r]]);
+ for(const role of roles.filter(r=>!r.startsWith('patient')))await q('insert into astor_order_private.operators(user_id,role,active) values($1,$2,true)',[users[role],role.replace(/2$/,'')]);
+ await q(`insert into public.astor_catalog_reference(catalog_version,sku,name,item_group,site,variant,price_clp,reference_date,source_list,origin) values('TEST-LIST','TEST-PAR','PAR FICTICIO','plantar_lab','arica','traditional_pair',12345,(now() at time zone 'America/Santiago')::date,'FICTICIO','fixture')`);
+ const future=new Date(Date.now()+86400000).toISOString(),day=(await q("select ((now() at time zone 'America/Santiago')::date)::text d")).rows[0].d;
+ const approve={catalog_version:'TEST-LIST',sku:'TEST-PAR',price_clp:12345,unit:'pair',tax_treatment:'included',valid_until:future};
+ check(denied(await rest('patient','astor_quote_price_approvals','POST',approve)),'No aprobación de precio por paciente con JWT real');
+ need(await rest('admin','astor_quote_price_approvals','POST',approve),'precio de prueba');check(true,'Administrador aprueba precio sintético mediante PostgREST');
+ // Real Storage upload and read: bytes are a valid minimal synthetic PNG, no diagnosis or patient media.
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAKAAAABaCAIAAACwpMoFAAADkklEQVR4nO3bP0vjYADH8bYWJS66iRbcFa1o7VCS9BJb8w4U4UYHJ1/BDU6nuPgCHCoOh0vBxUHREpTW5cBJ04KbdVKwTooBfW4Ihl5Mc/XOP9wvv8+UlCc+wa9PreQxKoSIEK7YZ98AvS8GBsfA4BgYXNxzHo1GP+U+6K14PjVzBYPzrmAH/3b6H/m++3IFg2NgcAwMjoHBMTA4BgbHwOAYGBwDg2NgcAwMjoHB+T9s8JX++u397iOEfv74/gGzcAWDY2BwDAyOgcExMLioZ3eOs+2DW3b+R77tuILBMTA4BgbHwOAYGBwDg2NgcHya9Acf88zn/XAFg2NgcAwMjoHB8WEDDj5sCCMGBsfA4BgYHAODY2BwDAyOgcExMDgGBsfA4BgYHAODe0Xg7e1tTdM0TYvH485BsVjs7u7Wnq2trUUikZOTE8MwdF2fnp6u1+u+VzlfcGNjI5VKZTKZVCq1ubnpvChJkq7r7qS9vb2eA4dlWaOjo09PT87p5OTk6enp330LwInf+b7o0dPT43vsGBsbq9frQohisTg7O9tq5O7urizLjUZDCNFoNGRZ3t/fd4YpimKapueqlxPNzc1tbW0JIXZ2dponCi3/oO0M8ggO3N/ff35+LoSwbfvo6KjVyFwud3x87J5WKpV8Pu8MK5VK2WzWc9XLiSzLGhkZeXx8lGX57Ows+J7DwLfd2/8OXl5eVlV1fn6+XC6rqtpqWLVaHR8fd08nJiYsy3KOp6amIpGIaZrBEw0NDSWTyYWFhcHBweHh4be4d0Tt/BR4NC8mSZK+PHNX5M3NTaFQSCaTS0tLvlcJIQYGBu7v793Tu7u7RCLhDjNNU1VVEbiChRC1Wi0Wi9VqteAbDgn/oO0M8gh4i766uqpUKu5xX19fq5H5fN4dKYQol8uGYTQP0zStVCoFBw54PYQ+IvD19XUikbi4uBBCVKvVdDrdauTe3p4sy7e3t+L5Q9bBwUHzsMPDQ0VRGLh9vu1e8Z8Nvmzb1jTNOc5kMisrK+vr6zMzM5IkdXR0FAqFVhcahnF5eanreldXl23bi4uLuVyueUA2m+3s7Hx4eHAnUhTFOZZleXV19R/vPCS4qxIHd1WGEQODY2BwDAyOgcExMDgGBsfA4BgYHAODY2BwDAyOgcExMDgGBsfA4BgYHAODY2BwDAyOgcH5b5t19ucRAK5gcN590QSGKxgcA4NjYHAMDO4X6sfr7v2yzOYAAAAASUVORK5CYII=','base64');
+ const filePath=(patient,id)=>users[patient]+'/'+id+'/orden.png';
+ const download=(role,path)=>req('/storage/v1/object/authenticated/astor-rx-pilot/'+path,{token:tokens[role]});
+ async function receipt(patient,reviewer,otherPatient,otherReviewer){
+  const row=need(await rest(patient,'astor_rx_requests','POST',{owner_id:users[patient],reviewer_id:users[reviewer],site:'arica',extension:'png',consent_version:'synthetic-pilot-v1'}),'borrador Rx')[0],id=row.id;
+  const path=filePath(patient,id);
+  const missing=await rest(patient,'astor_rx_requests?id=eq.'+id+'&version=eq.1','PATCH',{status:'submitted'});check(!missing.ok,'No envía antes de cargar bytes (PostgREST)');
+  const foreignUpload=await req('/storage/v1/object/astor-rx-pilot/'+path,{token:tokens[otherPatient],method:'POST',body:png,headers:{'Content-Type':'image/png','x-upsert':'false'}});check(!foreignUpload.ok,'Paciente ajeno no sube archivo');
+  need(await req('/storage/v1/object/astor-rx-pilot/'+path,{token:tokens[patient],method:'POST',body:png,headers:{'Content-Type':'image/png','x-upsert':'false'}}),'Storage local upload');
+  const own=await download(patient,path);check(own.ok&&sameBytes(own.bytes,png),'Storage devolvió bytes exactos al propietario');
+  check(!(await download(otherPatient,path)).ok,'Paciente ajeno no descarga bytes');
+  const otherRows=need(await rest(otherPatient,'astor_rx_requests?id=eq.'+id),'RLS paciente ajeno');check(Array.isArray(otherRows)&&otherRows.length===0,'RLS no revela metadata a paciente ajeno');
+  const pre=await download(reviewer,path);check(!pre.ok,'Revisor no puede leer borrador');
+  const results=await Promise.all([1,2].map(()=>rest(patient,'astor_rx_requests?id=eq.'+id+'&version=eq.1','PATCH',{status:'submitted'})));
+  check(results.filter(r=>r.ok&&Array.isArray(r.json)&&r.json.length===1).length===1,'Dos envíos simultáneos: una sola transición');
+  const rev=await download(reviewer,path);check(rev.ok&&sameBytes(rev.bytes,png),'Revisor asignado leyó bytes reales');
+  check(!(await download(otherReviewer,path)).ok,'Otro revisor no descarga archivo');
+  check(!(await req('/storage/v1/object/astor-rx-pilot/'+path,{token:tokens[patient],method:'PUT',body:png,headers:{'Content-Type':'image/png','x-upsert':'true'}})).ok,'Archivo enviado inmutable');
+  const accepted=need(await rest(reviewer,'astor_rx_requests?id=eq.'+id+'&version=eq.2','PATCH',{status:'read'}),'revisión Rx');check(accepted[0]?.status==='read'&&Number(accepted[0]?.version)===3,'Revisión de receta real por actor asignado');
+  return {id,path,patient,reviewer};
+ }
+ const a=await receipt('patient','reviewer','patient2','reviewer2'),b=await receipt('patient2','reviewer2','patient','reviewer');
+ const rx={documentType:'prescription',readable:true,explicit:true,conflict:false,unmappedInstructions:false,site:'arica',kind:'traditional',side:'both',quantity:2},delivery={mode:'pickup',originSite:'arica'};
+ const createOrder=(rec,cashier,actor=rec.reviewer)=>rpc(actor,'astor_order_pilot_create',{p_rx_id:rec.id,p_rx:rx,p_delivery:delivery,p_cashier:users[cashier],p_lab:users.lab,p_qa:users.qa,p_dispatch:users.dispatch});
+ check(denied(await createOrder(a,'cashier','reviewer2')),'Revisor ajeno no crea pedido');
+ let oa=need(await createOrder(a,'cashier'),'pedido A'),ob=need(await createOrder(b,'cashier2'),'pedido B');check(oa.quote.totalCLP===12345&&ob.quote.totalCLP===12345,'Pedidos reales API usan importe de cotización servidor');
+ check(denied(await rpc('patient','astor_order_pilot_read',{p_id:oa.id})),'Paciente no lee pedido interno');
+ check(denied(await rpc('reviewer2','astor_order_pilot_read',{p_id:oa.id})),'Otro revisor no lee pedido');
+ const review={decision:'approved_synthetic',revision:1,left:{lengthCm:25,widthCm:9,source:'TEST-LEFT'},right:{lengthCm:25.2,widthCm:9.1,source:'TEST-RIGHT'}};
+ const step=(role,o,action,p)=>rpc(role,'astor_order_pilot_transition',{p_id:o.id,p_version:o.version,p_action:action,p});
+ async function accept(role,o){
+  const attempts=await Promise.all([1,2].map(()=>step(role,o,'review',review)));
+  check(attempts.filter(x=>x.ok).length===1,'Dos sesiones HTTP requieren una única versión de revisión');
+  o=attempts.find(x=>x.ok).json;
+  return need(await step(role,o,'accept',{acceptanceRef:'TEST-ACCEPT',totalCLP:o.quote.totalCLP}),'aceptación');
+ }
+ oa=await accept('reviewer',oa);ob=await accept('reviewer2',ob);
+ const pay=(o,ref='TEST-SAME')=>({method:'synthetic_transfer',verifiedAgainst:'bank_fixture',accountRef:'TEST-ACCOUNT',transactionRef:ref,amountCLP:o.quote.totalCLP,receivedDate:day});
+ check(denied(await step('cashier',oa,'pay',{...pay(oa),amountCLP:1})),'PostgREST no acepta abono parcial');
+ const payAttempts=await Promise.all([step('cashier',oa,'pay',pay(oa)),step('cashier2',ob,'pay',pay(ob))]);
+ check(payAttempts.filter(x=>x.ok).length===1,'Dos cajeros/sesiones: misma operación bancaria solo una vez');
+ if(payAttempts[0].ok){oa=payAttempts[0].json;ob=need(await step('cashier2',ob,'pay',pay(ob,'TEST-SECOND')),'segundo pago distinto');}else{ob=payAttempts[1].json;oa=need(await step('cashier',oa,'pay',pay(oa,'TEST-SECOND')),'segundo pago distinto');}
+ const cashierView=need(await rpc('cashier','astor_order_pilot_read',{p_id:oa.id}),'caja scoped');check(!('technical' in cashierView),'Caja no recibe medidas en API real');
+ const labView=need(await rpc('lab','astor_order_pilot_read',{p_id:oa.id}),'lab scoped');check(!('payment' in labView),'Laboratorio no recibe pago completo en API real');
+ const releaseAttempts=await Promise.all([1,2].map(()=>step('lab',oa,'release',{receiptRef:'TEST-REC'})));
+ check(releaseAttempts.filter(x=>x.ok).length===1,'Liberación concurrente única');oa=releaseAttempts.find(x=>x.ok).json;
+ oa=need(await step('lab',oa,'manufacture',{batchRef:'TEST-BATCH'}),'lote');
+ oa=need(await step('qa',oa,'qa',{qaRef:'TEST-QA',identity:true,dimensions:true,finish:true,packaging:true,result:'pass'}),'QA');
+ oa=need(await rpc('dispatch','astor_order_pilot_read',{p_id:oa.id}),'dispatch scoped');check(!('technical' in oa)&&!('accountRef' in oa.payment),'Despacho no recibe medidas/cuenta bancaria');
+ const doc={patientRef:oa.patient_id,rxRef:oa.rx_id,orderRef:oa.id,issuerRef:'TEST-ISSUER',documentRef:'TEST-DTE',certificateRef:'TEST-CERT',transactionRef:oa.payment.transactionRef,sku:oa.quote.sku,unit:oa.quote.unit,quantity:1,priceCLP:oa.quote.priceCLP,freightCLP:oa.quote.freightCLP,totalCLP:oa.quote.totalCLP};
+ oa=need(await step('dispatch',oa,'docs',doc),'documentos TEST');
+ oa=need(await step('dispatch',oa,'handover',{pickupRef:'TEST-RETIRE',date:day}),'retiro');
+ oa=need(await step('dispatch',oa,'receive',{receiptRef:'TEST-RECEIVED',date:day}),'entrega');
+ check(oa.status==='delivered'&&oa.documents.mode==='synthetic_not_dte','Recorrido real API completo sin operación externa');
+ // Revoke memberships WITHOUT replacing previously issued JWTs.
+ await q("update public.astor_intake_members set active=false where user_id=$1",[users.patient2]);
+ check(!(await download('patient2',b.path)).ok,'Revocación de paciente impide bytes usando JWT antiguo');
+ check(denied(await rpc('reviewer2','astor_order_pilot_read',{p_id:ob.id})),'Revocación clínica impide leer pedido con JWT antiguo');
+ await q("update astor_order_private.operators set active=false where user_id=$1 and role='lab'",[users.lab]);
+ check(denied(await step('lab',ob,'release',{receiptRef:'TEST-REC'})),'Operador revocado no libera con JWT antiguo');
+ const audit=(await q('select count(*)::int events,(select sum(version)::int from astor_order_private.orders) versions from astor_order_private.events')).rows[0];
+ check(audit.events===audit.versions,'Evento único por versión, sin mutaciones de intentos rechazados');
+ check((await q("select count(*)::int n from storage.objects where bucket_id='astor-rx-pilot'")).rows[0].n===2,'Dos archivos exactos en bucket privado local');
+ check((await q("select count(*)::int n from astor_order_private.orders where payment_key is not null")).rows[0].n===2,'Dos referencias distintas, sin doble imputación');
+ // Exercise the ACTUAL patient/reviewer recepcion.html UI with the same real
+ // local API. Inject an ephemeral loopback-only config; never edit repo credentials.
+ const {chromium}=require('playwright'),siteRoot=fileURLToPath(root),mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg','.svg':'image/svg+xml'};
+ const web=createServer((request,response)=>{
+  const pathname=new URL(request.url,'http://127.0.0.1').pathname;
+  if(pathname==='/recepcion.config.js'){
+   response.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'});
+   response.end('window.ASTOR_RX_PILOT_CONFIG=Object.freeze('+JSON.stringify({enabled:true,mode:'synthetic-local-ci',allowedOrigin:'http://127.0.0.1:'+web.address().port,supabaseUrl:'http://127.0.0.1:54321',publishableKey:anon,allowOCR:false})+');');return;
+  }
+  const file=resolve(siteRoot,'.'+pathname);if(!file.startsWith(siteRoot)||!existsSync(file)||!statSync(file).isFile()){response.writeHead(404);response.end();return;}
+  response.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
+  if(pathname==='/recepcion.html')response.end(readFileSync(file,'utf8').replace('connect-src https://*.supabase.co;','connect-src http://127.0.0.1:54321;'));
+  else response.end(readFileSync(file));
+ });
+ await new Promise(r=>web.listen(0,'127.0.0.1',r));const webOrigin='http://127.0.0.1:'+web.address().port;
+ const browser=await chromium.launch({...process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{},args:['--no-sandbox','--disable-gpu','--no-proxy-server'],timeout:15000});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});const bad=[],errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===webOrigin||u.origin==='http://127.0.0.1:54321'||u.protocol==='blob:'||u.protocol==='data:'){if(u.pathname.startsWith('/functions/')){bad.push('OCR');return route.abort();}return route.continue();}bad.push('external');return route.abort();});
+  await page.goto(webOrigin+'/recepcion.html');
+  const loginUI=async role=>{await page.locator('[name=email]').fill('astor-ci-'+role+'@example.com');await page.locator('[name=password]').fill(pass);await page.locator('#signin button').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='Acceso autorizado.');};
+  await loginUI('patient');await page.locator('#site').selectOption('arica');await page.locator('#file').setInputFiles({name:'synthetic-test.png',mimeType:'image/png',buffer:png});await page.locator('#consent').check();await page.locator('#send').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Orden enviada.'));
+  check(await page.locator('#myRows').getByText('Recibida · pendiente de revisión').isVisible(),'Interfaz paciente: sesión local real, subida real y envío');
+  await page.locator('#logout').click();await page.locator('#signin').waitFor();
+  await loginUI('reviewer');const row=page.locator('#reviewRows .row').filter({hasText:'Recibida · pendiente de revisión'});assert.equal(await row.count(),1);
+  await row.getByRole('button',{name:'Abrir documento'}).click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='Documento disponible para revisión.');
+  assert(await page.locator('#reviewImage').evaluate(im=>im.naturalWidth===160&&im.naturalHeight===90));assert(!(await page.locator('#ocrPanel').isVisible()));
+  await page.locator('#reviewConfirm').check();await page.locator('#read').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Revisión registrada.'));
+  check(await page.locator('#reviewRows').getByText('Orden leída · cotización pendiente').count()===2,'Interfaz profesional: imagen mostrada y revisión por Auth/Storage/REST reales');
+  await page.locator('#logout').click();assert.equal(await page.locator('#reviewRows .row').count(),0);check(true,'Interfaz cierra sesión y limpia estado/documento');
+  assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);check(true,'Navegador no llamó a producción, OCR ni a servicios externos');
+ }finally{await browser.close();web.close();}
+ check((await q("select count(*)::int n from storage.objects where bucket_id='astor-rx-pilot'")).rows[0].n===3,'Recepción UI agregó exclusivamente el tercer archivo sintético local');
+ console.log('FULL STACK LOCAL PASS',count,'checks; Auth/Storage/PostgREST real, PostgreSQL, concurrencia; no producción.');
+}finally{await db.end();}

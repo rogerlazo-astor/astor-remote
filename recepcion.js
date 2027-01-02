@@ -86,11 +86,11 @@
  });});
  async function openReview(row){
   if(member?.role!=='reviewer'||row.status==='draft')throw Error('Orden no disponible.');
-  closeReview();message('Abriendo documento privado…');
+  closeReview();const stamp=epoch;message('Abriendo documento privado…');
   const file=await request('/storage/v1/object/authenticated/'+bucket+'/'+pathFor(row),{blob:true});
   const meta=await inspectFile(file);if(meta.extension!==row.extension)throw Error('El formato recibido no coincide.');
   reviewURL=URL.createObjectURL(file);active=row;$('referenceLabel').textContent='Orden '+row.id.slice(0,8)+' · '+(sites[row.site]||'Sede por confirmar');
-  if(meta.mime.startsWith('image/')){$('reviewImage').src=reviewURL;$('reviewImageWrap').hidden=false;reviewed=true;}
+  if(meta.mime.startsWith('image/')){const img=$('reviewImage');img.src=reviewURL;$('reviewImageWrap').hidden=false;try{if(typeof img.decode==='function'){await img.decode();if(!img.naturalWidth)throw Error('Imagen no legible');}}catch{if(stamp===epoch)closeReview();throw Error('No se pudo mostrar la imagen. Solicita otro documento.');}if(stamp!==epoch||active!==row)throw Error('La sesión cambió.');reviewed=true;}
   else {$('download').hidden=false;}
   $('reviewPanel').hidden=false;$('ocrPanel').hidden=row.status!=='submitted'||!cfg?.allowOCR;$('reviewConfirm').disabled=row.status!=='submitted';$('read').hidden=row.status!=='submitted';$('clarify').hidden=row.status!=='submitted';message('Documento disponible para revisión.');$('reviewPanel').scrollIntoView({behavior:'smooth',block:'start'});
  }

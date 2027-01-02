@@ -36,3 +36,10 @@ test('recepción exige configuración explícita de staging, no usa la nube hist
  assert.deepEqual(pilotConfig(cfg,origin),{supabaseUrl:cfg.supabaseUrl,publishableKey:cfg.publishableKey,allowOCR:false});
  for(const c of [null,{}, {...cfg,enabled:false},{...cfg,mode:'production'},{...cfg,allowedOrigin:'https://other.example.invalid'},{...cfg,supabaseUrl:'https://aimtrvetnzlomcnddumf.supabase.co'},{...cfg,supabaseUrl:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co/other'},{...cfg,supabaseUrl:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co?foo=true'},{...cfg,supabaseUrl:'http://aaaaaaaaaaaaaaaaaaaa.supabase.co'},{...cfg,supabaseUrl:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co.evil.invalid'},{...cfg,publishableKey:'sb_secret_FAKE_FIXTURE_12345'}])assert.equal(pilotConfig(c,origin),null);
 });
+
+test('modo local CI solo loopback, llave anon y OCR desactivado',()=>{
+ const origin='http://127.0.0.1:32123',cfg={enabled:true,mode:'synthetic-local-ci',allowedOrigin:origin,supabaseUrl:'http://127.0.0.1:54321',publishableKey:'header.'+Buffer.from(JSON.stringify({role:'anon',iss:'supabase'})).toString('base64url')+'.signature',allowOCR:false};
+ assert.equal(pilotConfig(cfg,origin).allowOCR,false);
+ for(const c of [{...cfg,allowOCR:true},{...cfg,supabaseUrl:'https://aimtrvetnzlomcnddumf.supabase.co'},{...cfg,supabaseUrl:'http://127.0.0.1:54322'},{...cfg,publishableKey:'header.'+Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')+'.signature'},{...cfg,publishableKey:'sb_secret_testing_secret'},{...cfg,enabled:false}])assert.equal(pilotConfig(c,origin),null);
+ assert.equal(pilotConfig({...cfg,allowedOrigin:'https://evil.example'},'https://evil.example'),null);
+});

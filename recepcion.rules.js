@@ -16,8 +16,19 @@
  function canTransition(role,from,to){return role==='patient'&&from==='draft'&&to==='submitted'||role==='reviewer'&&from==='submitted'&&['read','clarify'].includes(to);}
  // Pilot must use an explicitly isolated backend. Never inherit cloud sync configuration.
  function pilotConfig(config,origin){
-  if(config?.enabled!==true||config?.mode!=='synthetic-staging'||config?.allowedOrigin!==origin)return null;
+  if(config?.enabled!==true||config?.allowedOrigin!==origin)return null;
   let url;try{url=new URL(config.supabaseUrl);}catch{return null;}
+  // Dedicated loopback-only mode for disposable Supabase development/CI.
+  if(config.mode==='synthetic-local-ci'){
+   let front;try{front=new URL(origin);}catch{return null;}
+   if(front.protocol!=='http:'||front.hostname!=='127.0.0.1'||!front.port||front.origin!==origin||url.origin!=='http://127.0.0.1:54321'||url.pathname!=='/'||url.search||url.hash||url.username||url.password||config.allowOCR!==false)return null;
+   const k=config.publishableKey;if(typeof k!=='string'||k.length<20)return null;
+   let ok=k.startsWith('sb_publishable_');
+   if(!ok)try{const raw=k.split('.')[1];const claims=JSON.parse(atob(raw.replace(/-/g,'+').replace(/_/g,'/')));ok=claims.role==='anon';}catch{}
+   if(!ok)return null;
+   return {supabaseUrl:url.origin,publishableKey:k,allowOCR:false};
+  }
+  if(config.mode!=='synthetic-staging')return null;
   const production='aimtrvetnzlomcnddumf';
   if(url.protocol!=='https:'||url.pathname!=='/'||url.search||url.hash||url.username||url.password||url.port||!/^([a-z0-9]{20})[.]supabase[.]co$/.test(url.hostname)||url.hostname===production+'.supabase.co')return null;
   if(typeof config.publishableKey!=='string'||!config.publishableKey.startsWith('sb_publishable_')||config.publishableKey.length<20)return null;
