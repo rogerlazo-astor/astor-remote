@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash,randomUUID} from 'node:crypto';
 import {exportCase} from './recovery-bundle.mjs';
+import {exportFull} from './full-recovery-bundle.mjs';
 import {createServer} from 'node:http';
 import {existsSync,statSync} from 'node:fs';
 import {resolve,extname} from 'node:path';
@@ -349,5 +350,11 @@ try{
  else check(true,'Caso que llegó tras pausa fue rechazado');
  const ctrlAudit=(await q('select version,(select count(*)::int from astor_order_private.pilot_admission_events) as events from astor_order_private.pilot_admission_control')).rows[0];
  check(Number(ctrlAudit.version)===ctrlAudit.events+1,'Un evento por cambio de control confirmado; fallos no mutan');
+ if(process.env.ASTOR_FULL_RECOVERY_ARCHIVE){
+  const legacy=need(await rest('patient','astor_intake_cases','POST',{owner_id:users.patient,reviewer_id:users.reviewer,modality:'prescription',details:{fixture:'TEST-LEGACY'}}),'legacy synthetic draft')[0];
+  need(await req('/storage/v1/object/astor-intake-pilot/'+users.patient+'/'+legacy.id+'/prescription.png',{method:'POST',token:tokens.patient,body:png,headers:{'Content-Type':'image/png','x-upsert':'false'}}),'legacy synthetic file');
+  need(await rest('reviewer','astor_remote_leads','POST',{created_by:users.reviewer,contact_name:'TEST-LEAD',phone:'000000000',city:'TEST-CITY',source:'Otro'}),'synthetic lead');
+  await exportFull({db,users,req,service,archive:process.env.ASTOR_FULL_RECOVERY_ARCHIVE,keyPath:process.env.ASTOR_FULL_RECOVERY_KEY});
+ }
  console.log('FULL STACK LOCAL PASS',count,'checks; Auth/Storage/PostgREST real, PostgreSQL, concurrencia; no producción.');
 }finally{await db.end();}
