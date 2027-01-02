@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash,randomUUID} from 'node:crypto';
+import {exportCase} from './recovery-bundle.mjs';
 import {createServer} from 'node:http';
 import {existsSync,statSync} from 'node:fs';
 import {resolve,extname} from 'node:path';
@@ -25,7 +26,7 @@ assert(jwtRole(anon)==='anon'&&jwtRole(service)==='service_role','Require LOCAL 
 let count=0;const check=(v,label)=>{assert.ok(v,label);count++;console.log('PASS',label);};
 const db=new Client({connectionString:dbUrl.toString()});await db.connect();
 const q=(s,p=[])=>db.query(s,p);
-const pass='Test-Only!'+randomUUID();
+const pass=process.env.ASTOR_RECOVERY_TEST_PASSWORD||'Test-Only!'+randomUUID();
 const roles=['reviewer','reviewer2','patient','patient2','cashier','cashier2','lab','qa','dispatch','admin'];
 const users={},tokens={};
 const apiOrigin=api.origin;
@@ -148,6 +149,7 @@ try{
  oa=need(await rpc('dispatch','astor_order_pilot_read',{p_id:oa.id}),'dispatch scoped');check(!('technical' in oa)&&!('accountRef' in oa.payment),'Despacho no recibe medidas/cuenta bancaria');
  const doc={patientRef:oa.patient_id,rxRef:oa.rx_id,orderRef:oa.id,issuerRef:'TEST-ISSUER',documentRef:'TEST-DTE',certificateRef:'TEST-CERT',transactionRef:oa.payment.transactionRef,sku:oa.quote.sku,unit:oa.quote.unit,quantity:1,priceCLP:oa.quote.priceCLP,freightCLP:oa.quote.freightCLP,totalCLP:oa.quote.totalCLP};
  oa=need(await step('dispatch',oa,'docs',doc),'documentos TEST');
+ if(process.env.ASTOR_RECOVERY_EXPORT_DIR)await exportCase({db,orderId:oa.id,users,req,service,dir:process.env.ASTOR_RECOVERY_EXPORT_DIR});
  oa=need(await step('dispatch',oa,'handover',{pickupRef:'TEST-RETIRE',date:day}),'retiro');
  oa=need(await step('dispatch',oa,'receive',{receiptRef:'TEST-RECEIVED',date:day}),'entrega');
  check(oa.status==='delivered'&&oa.documents.mode==='synthetic_not_dte','Recorrido real API completo sin operación externa');
