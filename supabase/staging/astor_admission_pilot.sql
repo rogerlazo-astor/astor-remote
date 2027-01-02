@@ -95,4 +95,26 @@ create function public.astor_pilot_admission_status() returns jsonb language sql
 create function public.astor_pilot_admission_change(p_version bigint,p_action text,p_target uuid,p_reason text) returns jsonb language sql security invoker set search_path='' as $$select astor_order_private.pilot_admission_change(p_version,p_action,p_target,p_reason)$$;
 revoke all on function public.astor_pilot_admission_status(),public.astor_pilot_admission_change(bigint,text,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.astor_pilot_admission_status(),public.astor_pilot_admission_change(bigint,text,uuid,text) to authenticated;
+-- Recipe-only pilot: older clinical routes are historical/read-only, not alternate
+-- admission doors. Do not delete rows, revoke SELECT, alter assignment or repair real
+-- guest identities here. Never apply this synthetic candidate to a real project without
+-- inventory, authorized migration and a continuity plan for historical access.
+revoke insert,update,delete,truncate on public.astor_intake_cases,public.astor_cases,public.astor_case_files from public,anon,authenticated;
+alter table public.astor_intake_cases enable row level security;
+alter table public.astor_cases enable row level security;
+alter table public.astor_case_files enable row level security;
+-- Restrictive policies still deny if a future grant or permissive policy is added.
+create policy astor_pilot_legacy_no_insert on public.astor_intake_cases as restrictive for insert to anon,authenticated with check(false);
+create policy astor_pilot_legacy_no_update on public.astor_intake_cases as restrictive for update to anon,authenticated using(false) with check(false);
+create policy astor_pilot_legacy_no_delete on public.astor_intake_cases as restrictive for delete to anon,authenticated using(false);
+create policy astor_pilot_legacy_no_insert on public.astor_cases as restrictive for insert to anon,authenticated with check(false);
+create policy astor_pilot_legacy_no_update on public.astor_cases as restrictive for update to anon,authenticated using(false) with check(false);
+create policy astor_pilot_legacy_no_delete on public.astor_cases as restrictive for delete to anon,authenticated using(false);
+create policy astor_pilot_legacy_no_insert on public.astor_case_files as restrictive for insert to anon,authenticated with check(false);
+create policy astor_pilot_legacy_no_update on public.astor_case_files as restrictive for update to anon,authenticated using(false) with check(false);
+create policy astor_pilot_legacy_no_delete on public.astor_case_files as restrictive for delete to anon,authenticated using(false);
+-- Existing objects are not removed and their authorized read policies stay unchanged.
+create policy astor_pilot_legacy_storage_no_insert on storage.objects as restrictive for insert to anon,authenticated with check(bucket_id not in ('astor-intake-pilot','astor-case-files'));
+create policy astor_pilot_legacy_storage_no_update on storage.objects as restrictive for update to anon,authenticated using(bucket_id not in ('astor-intake-pilot','astor-case-files')) with check(bucket_id not in ('astor-intake-pilot','astor-case-files'));
+create policy astor_pilot_legacy_storage_no_delete on storage.objects as restrictive for delete to anon,authenticated using(bucket_id not in ('astor-intake-pilot','astor-case-files'));
 commit;

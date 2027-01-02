@@ -86,6 +86,7 @@ try{
  check(!('admissions' in need(await as('patient'),'estado paciente'))&&!('admissions' in need(await as('reviewer'),'estado profesional')),'Lista de invitaciones solo administrador');
  await adminChange('admit',users.patient2);
  check(need(await as('patient2'),'estado paciente invitado').canCreate,'Invitación explícita habilita nuevas solicitudes');
+ check(denied(await rest('patient','astor_intake_cases','POST',{owner_id:users.patient,reviewer_id:users.reviewer,modality:'prescription'})),'Aunque receta esté abierta, ruta clínica antigua de solo lectura');
  await q(`insert into public.astor_catalog_reference(catalog_version,sku,name,item_group,site,variant,price_clp,reference_date,source_list,origin) values('TEST-LIST','TEST-PAR','PAR FICTICIO','plantar_lab','arica','traditional_pair',12345,(now() at time zone 'America/Santiago')::date,'FICTICIO','fixture')`);
  const future=new Date(Date.now()+86400000).toISOString(),day=(await q("select ((now() at time zone 'America/Santiago')::date)::text d")).rows[0].d;
  const approve={catalog_version:'TEST-LIST',sku:'TEST-PAR',price_clp:12345,unit:'pair',tax_treatment:'included',valid_until:future};
@@ -351,8 +352,19 @@ try{
  const ctrlAudit=(await q('select version,(select count(*)::int from astor_order_private.pilot_admission_events) as events from astor_order_private.pilot_admission_control')).rows[0];
  check(Number(ctrlAudit.version)===ctrlAudit.events+1,'Un evento por cambio de control confirmado; fallos no mutan');
  if(process.env.ASTOR_FULL_RECOVERY_ARCHIVE){
-  const legacy=need(await rest('patient','astor_intake_cases','POST',{owner_id:users.patient,reviewer_id:users.reviewer,modality:'prescription',details:{fixture:'TEST-LEGACY'}}),'legacy synthetic draft')[0];
-  need(await req('/storage/v1/object/astor-intake-pilot/'+users.patient+'/'+legacy.id+'/prescription.png',{method:'POST',token:tokens.patient,body:png,headers:{'Content-Type':'image/png','x-upsert':'false'}}),'legacy synthetic file');
+  // Simulate an already-existing historical draft with a server-only synthetic fixture.
+  // Ordinary authenticated users cannot create/update it, nor add files.
+  await q('begin');let legacy;
+  try{await q("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:users.patient,role:'authenticated',is_anonymous:false})]);
+   legacy=(await q("insert into public.astor_intake_cases(owner_id,reviewer_id,modality,details) values($1,$2,'prescription',$3::jsonb) returning id",[users.patient,users.reviewer,JSON.stringify({fixture:'TEST-LEGACY'})])).rows[0];
+   await q('commit');
+  }catch(e){await q('rollback');throw e;}
+  const historicalPath=users.patient+'/'+legacy.id+'/prescription.png';
+  need(await req('/storage/v1/object/astor-intake-pilot/'+historicalPath,{method:'POST',key:service,token:service,body:png,headers:{'Content-Type':'image/png','x-upsert':'false'}}),'legacy synthetic file');
+  check(denied(await rest('patient','astor_intake_cases?id=eq.'+legacy.id,'PATCH',{details:{fixture:'TEST-TAMPER'}})),'No editar el borrador histórico por la API');
+  check(!(await req('/storage/v1/object/astor-intake-pilot/'+historicalPath,{method:'PUT',token:tokens.patient,body:png,headers:{'Content-Type':'image/png','x-upsert':'true'}})).ok,'No alterar archivo histórico aun siendo propietario');
+  check(!(await req('/storage/v1/object/astor-intake-pilot/'+users.patient+'/'+legacy.id+'/studyReport.png',{method:'POST',token:tokens.patient,body:png,headers:{'Content-Type':'image/png','x-upsert':'false'}})).ok,'No crear archivo histórico por ruta alternativa');
+  check((await req('/storage/v1/object/authenticated/astor-intake-pilot/'+historicalPath,{token:tokens.patient})).ok,'Dueño autorizado conserva lectura del original histórico');
   need(await rest('reviewer','astor_remote_leads','POST',{created_by:users.reviewer,contact_name:'TEST-LEAD',phone:'000000000',city:'TEST-CITY',source:'Otro'}),'synthetic lead');
   await exportFull({db,users,req,service,archive:process.env.ASTOR_FULL_RECOVERY_ARCHIVE,keyPath:process.env.ASTOR_FULL_RECOVERY_KEY});
  }
