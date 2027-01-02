@@ -6,14 +6,14 @@
  const bucket='astor-rx-pilot',table='/rest/v1/astor_rx_requests',columns='id,owner_id,reviewer_id,site,extension,status,version,created_at';
  const labels={draft:'Borrador',submitted:'Recibida · pendiente de revisión',clarify:'Necesitamos una nueva orden de prueba',read:'Orden leída · cotización pendiente'};
  const sites={arica:'Arica',iquique:'Iquique',national:'Otra región'};
- let token=null,expiry=0,member=null,rows=[],epoch=0,timer=null,active=null,reviewURL=null,localURL=null,reviewed=false,busy=false,ocrPending=null;
+ let token=null,expiry=0,member=null,rows=[],epoch=0,timer=null,active=null,reviewURL=null,localURL=null,reviewed=false,busy=false,ocrPending=null,admission=null;
  function message(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
  function el(tag,text,cls){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;}
  function setBusy(value){busy=value;for(const b of document.querySelectorAll('#portal button, #signin button, #uploadForm input, #uploadForm select'))b.disabled=value; $('ocrQuote').disabled=value||!ocrPending||!$('ocrConfirm').checked;}
  function clearOCR(){ocrPending=null;$('ocrPanel').hidden=true;$('ocrInfo').textContent='';$('ocrConfirmWrap').hidden=true;$('ocrConfirm').checked=false;$('ocrQuote').hidden=true;$('ocrQuote').disabled=true;$('ocrQuoteInfo').textContent='';}
  function closeReview(){clearOCR();if(reviewURL)URL.revokeObjectURL(reviewURL);reviewURL=null;active=null;reviewed=false;$('reviewImage').removeAttribute('src');$('reviewImageWrap').hidden=true;$('download').hidden=true;$('reviewPanel').hidden=true;$('reviewConfirm').checked=false;$('referenceLabel').textContent='';}
  function clearPreview(){if(localURL)URL.revokeObjectURL(localURL);localURL=null;$('previewImage').removeAttribute('src');$('localPreview').hidden=true;}
- function clearSession(msg='Sesión cerrada.'){epoch++;token=null;expiry=0;member=null;rows=[];clearTimeout(timer);closeReview();clearPreview();$('signin').reset();$('uploadForm').reset();$('myRows').replaceChildren();$('reviewRows').replaceChildren();$('portal').hidden=true;$('patient').hidden=true;$('reviewer').hidden=true;$('login').hidden=false;$('logout').hidden=true;setBusy(false);message(msg);}
+ function clearSession(msg='Sesión cerrada.'){epoch++;token=null;expiry=0;member=null;rows=[];admission=null;$('admissionNotice').textContent='';$('uploadForm').hidden=true;clearTimeout(timer);closeReview();clearPreview();$('signin').reset();$('uploadForm').reset();$('myRows').replaceChildren();$('reviewRows').replaceChildren();$('portal').hidden=true;$('patient').hidden=true;$('reviewer').hidden=true;$('login').hidden=false;$('logout').hidden=true;setBusy(false);message(msg);}
  if(!cfg){$('signin').querySelectorAll('input,button').forEach(x=>x.disabled=true);message('Piloto cerrado: falta configurar un entorno aislado. No se enviarán datos.');}
  function touch(){if(!token)return;clearTimeout(timer);timer=setTimeout(()=>clearSession('Sesión cerrada por inactividad.'),15*60*1000);}
  document.addEventListener('pointerdown',touch);document.addEventListener('keydown',touch);
@@ -44,7 +44,15 @@
   }catch(err){clearSession(err.message);}
  });});
  $('logout').addEventListener('click',async()=>{const old=token;clearSession();if(old&&cfg)try{await fetch(cfg.supabaseUrl+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+old},cache:'no-store'});}catch{}});
- async function load(){const result=await request(table+'?select='+columns+'&order=created_at.desc&limit=100');if(!Array.isArray(result))throw Error('No se pudieron consultar las solicitudes.');rows=result;render();}
+ async function load(){
+  if(member?.role==='patient'){
+   admission=null;$('uploadForm').hidden=true;
+   try{admission=await request('/rest/v1/rpc/astor_pilot_admission_status',{method:'POST',data:{}});}catch{}
+   const allowed=admission?.canCreate===true;
+   $('uploadForm').hidden=!allowed;
+   $('admissionNotice').textContent=allowed?'Tu invitación está vigente.':admission?.accepting===true?'No tienes autorización para nuevas solicitudes. Puedes revisar las existentes.':'Recepción de nuevas solicitudes pausada. Conservas acceso a las existentes.';
+  }
+  const result=await request(table+'?select='+columns+'&order=created_at.desc&limit=100');if(!Array.isArray(result))throw Error('No se pudieron consultar las solicitudes.');rows=result;render();}
  $('refresh').addEventListener('click',()=>run(async()=>{closeReview();await load();message('Solicitudes actualizadas.');}));
  function render(){
   const target=$(member.role==='patient'?'myRows':'reviewRows');target.replaceChildren();
@@ -75,7 +83,7 @@
  async function upload(row,file){await request('/storage/v1/object/'+bucket+'/'+pathFor(row),{method:'POST',raw:file});}
  $('file').addEventListener('change',async()=>{clearPreview();const f=$('file').files[0],stamp=epoch;if(!f)return;try{const meta=await inspectFile(f);if(stamp!==epoch||$('file').files[0]!==f)return;if(meta.mime.startsWith('image/')){localURL=URL.createObjectURL(f);$('previewImage').src=localURL;$('localPreview').hidden=false;}}catch(e){if(stamp===epoch){$('file').value='';message(e.message,true);}}});
  $('uploadForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
-  if(member?.role!=='patient')throw Error('Solo un paciente de prueba puede enviar una orden.');
+  if(member?.role!=='patient'||admission?.canCreate!==true)throw Error('Recepción no habilitada para nuevas solicitudes. Actualiza el estado.');
   const stamp=epoch,f=$('file').files[0],meta=await inspectFile(f),payload=createPayload(member,$('site').value,meta.extension,$('consent').checked);
   message('Creando solicitud…');
   const result=await request(table,{method:'POST',data:payload,prefer:'return=representation'});

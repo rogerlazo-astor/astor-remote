@@ -49,7 +49,7 @@ const sameBytes=(a,b)=>createHash('sha256').update(a).digest('hex')===createHash
 try{
  const version=(await q('show server_version')).rows[0].server_version;check(version.startsWith('17.'),'PostgreSQL real v17 (no PGlite)');
  await q(readFileSync(new URL('tests/full-stack/bootstrap.sql',root),'utf8'));
- for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql','supabase/staging/astor_measure_evidence_pilot.sql','supabase/staging/astor_trusted_evidence_pilot.sql']){
+ for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql','supabase/staging/astor_measure_evidence_pilot.sql','supabase/staging/astor_trusted_evidence_pilot.sql','supabase/staging/astor_admission_pilot.sql']){
   await q(readFileSync(new URL(f,root),'utf8'));console.log('MIGRATION LOCAL',f);
  }
  await q("notify pgrst, 'reload schema'");
@@ -66,6 +66,22 @@ try{
  for(const role of ['reviewer','reviewer2'])await q("insert into public.astor_intake_members(user_id,role,active) values($1,'reviewer',true)",[users[role]]);
  for(const [p,r] of [['patient','reviewer'],['patient2','reviewer2']])await q("insert into public.astor_intake_members(user_id,role,active,reviewer_id) values($1,'patient',true,$2)",[users[p],users[r]]);
  for(const role of roles.filter(r=>!r.startsWith('patient')))await q('insert into astor_order_private.operators(user_id,role,active) values($1,$2,true)',[users[role],role.replace(/2$/,'')]);
+ const as=(role='admin')=>rpc(role,'astor_pilot_admission_status',{});
+ const change=(role,version,action,target=null)=>rpc(role,'astor_pilot_admission_change',{p_version:version,p_action:action,p_target:target,p_reason:'TEST-'+action.toUpperCase()+'-CI'});
+ const getGate=async()=>need(await as(),'estado control acceso');
+ const adminChange=async(action,target=null)=>need(await change('admin',(await getGate()).version,action,target),'control '+action);
+ const rxBody=(p='patient',r='reviewer')=>({owner_id:users[p],reviewer_id:users[r],site:'arica',extension:'png',consent_version:'synthetic-pilot-v1'});
+ check((await getGate()).accepting===false,'Piloto arranca cerrado por defecto');
+ check(denied(await rest('patient','astor_rx_requests','POST',rxBody())),'Cuenta con membresía pero sin apertura no crea solicitud');
+ check(denied(await change('patient',1,'open'))&&denied(await change('reviewer',1,'open')),'Paciente y revisor no controlan admisiones');
+ check(denied(await change('admin',1,'admit',users.lab)),'No se autoriza a operador como paciente');
+ await adminChange('admit',users.patient);
+ const gate=await getGate(),opens=await Promise.all([1,2].map(()=>change('admin',gate.version,'open')));
+ check(opens.filter(x=>x.ok).length===1,'Dos aperturas simultáneas, una única versión');
+ check(denied(await rest('patient2','astor_rx_requests','POST',rxBody('patient2','reviewer2'))),'Membresía activa y piloto abierto no bastan sin invitación');
+ check(!('admissions' in need(await as('patient'),'estado paciente'))&&!('admissions' in need(await as('reviewer'),'estado profesional')),'Lista de invitaciones solo administrador');
+ await adminChange('admit',users.patient2);
+ check(need(await as('patient2'),'estado paciente invitado').canCreate,'Invitación explícita habilita nuevas solicitudes');
  await q(`insert into public.astor_catalog_reference(catalog_version,sku,name,item_group,site,variant,price_clp,reference_date,source_list,origin) values('TEST-LIST','TEST-PAR','PAR FICTICIO','plantar_lab','arica','traditional_pair',12345,(now() at time zone 'America/Santiago')::date,'FICTICIO','fixture')`);
  const future=new Date(Date.now()+86400000).toISOString(),day=(await q("select ((now() at time zone 'America/Santiago')::date)::text d")).rows[0].d;
  const approve={catalog_version:'TEST-LIST',sku:'TEST-PAR',price_clp:12345,unit:'pair',tax_treatment:'included',valid_until:future};
@@ -97,6 +113,11 @@ try{
  const rx={documentType:'prescription',readable:true,explicit:true,conflict:false,unmappedInstructions:false,site:'arica',kind:'traditional',side:'both',quantity:2},delivery={mode:'pickup',originSite:'arica'};
  const createOrder=(rec,cashier,actor=rec.reviewer)=>rpc(actor,'astor_order_pilot_create',{p_rx_id:rec.id,p_rx:rx,p_delivery:delivery,p_cashier:users[cashier],p_lab:users.lab,p_qa:users.qa,p_dispatch:users.dispatch});
  check(denied(await createOrder(a,'cashier','reviewer2')),'Revisor ajeno no crea pedido');
+ await adminChange('pause');
+ check(denied(await createOrder(a,'cashier')),'Pausa impide crear pedido desde receta ya revisada');
+ check((await download('reviewer',a.path)).ok,'Pausa preserva lectura de receta existente');
+ check(denied(await rest('patient','astor_rx_requests','POST',rxBody())),'Pausa bloquea borrador nuevo con JWT anterior');
+ await adminChange('open');
  let oa=need(await createOrder(a,'cashier'),'pedido A'),ob=need(await createOrder(b,'cashier2'),'pedido B');check(oa.quote.totalCLP===12345&&ob.quote.totalCLP===12345,'Pedidos reales API usan importe de cotización servidor');
  check(denied(await rpc('patient','astor_order_pilot_read',{p_id:oa.id})),'Paciente no lee pedido interno');
  check(denied(await rpc('reviewer2','astor_order_pilot_read',{p_id:oa.id})),'Otro revisor no lee pedido');
@@ -147,6 +168,10 @@ try{
  const payAttempts=await Promise.all([step('cashier',oa,'pay',pay(oa)),step('cashier2',ob,'pay',pay(ob))]);
  check(payAttempts.filter(x=>x.ok).length===1,'Dos cajeros/sesiones: misma operación bancaria solo una vez');
  if(payAttempts[0].ok){oa=payAttempts[0].json;ob=need(await step('cashier2',ob,'pay',pay(ob,'TEST-SECOND')),'segundo pago distinto');}else{ob=payAttempts[1].json;oa=need(await step('cashier',oa,'pay',pay(oa,'TEST-SECOND')),'segundo pago distinto');}
+ await adminChange('pause');
+ await adminChange('withdraw',users.patient2);
+ check((await rpc('cashier2','astor_order_pilot_read',{p_id:ob.id})).ok,'Retirar invitación no cancela pedido existente ni altera acceso asignado');
+ check(denied(await rest('patient2','astor_rx_requests','POST',rxBody('patient2','reviewer2'))),'Admisión retirada no crea nuevas solicitudes');
  const cashierView=need(await rpc('cashier','astor_order_pilot_read',{p_id:oa.id}),'caja scoped');check(!('technical' in cashierView),'Caja no recibe medidas en API real');
  const labView=need(await rpc('lab','astor_order_pilot_read',{p_id:oa.id}),'lab scoped');check(!('payment' in labView),'Laboratorio no recibe pago completo en API real');
  check(denied(await step('lab',oa,'release',{receiptRef:'TEST-REC'})),'Liberación anterior sin cotejo de evidencia bloqueada');
@@ -230,7 +255,13 @@ try{
   await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===webOrigin||u.origin==='http://127.0.0.1:54321'||u.protocol==='blob:'||u.protocol==='data:'){if(u.pathname.startsWith('/functions/')){bad.push('OCR');return route.abort();}return route.continue();}bad.push('external');return route.abort();});
   await page.goto(webOrigin+'/recepcion.html');
   const loginUI=async role=>{await page.locator('[name=email]').fill('astor-ci-'+role+'@example.com');await page.locator('[name=password]').fill(pass);await page.locator('#signin button').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='Acceso autorizado.');};
-  await loginUI('patient');await page.locator('#site').selectOption('arica');await page.locator('#file').setInputFiles({name:'synthetic-test.png',mimeType:'image/png',buffer:png});await page.locator('#consent').check();await page.locator('#send').click();
+  await loginUI('patient');
+ check(await page.locator('#uploadForm').isHidden()&&await page.locator('#myRows .row').count()>=1,'Paciente ve solicitudes existentes con admisión pausada');
+ await page.locator('#logout').click();await page.goto(webOrigin+'/pedido-equipo.html');await loginUI('admin');
+ check(await page.locator('#admissionAdmin').isVisible()&&(await page.locator('#admissionState').textContent()).includes('Pausada'),'Administrador ve panel y estado de pausa');
+ await page.locator('#admissionAction').selectOption('open');await page.locator('#admissionConfirm').check();await page.locator('#admissionForm button').click();await page.waitForFunction(()=>document.querySelector('#admissionState').textContent.includes('Abierta'));
+ check((await getGate()).accepting,'Administrador abre desde interfaz con persistencia');
+ await page.locator('#logout').click();await page.goto(webOrigin+'/recepcion.html');await loginUI('patient');await page.locator('#site').selectOption('arica');await page.locator('#file').setInputFiles({name:'synthetic-test.png',mimeType:'image/png',buffer:png});await page.locator('#consent').check();await page.locator('#send').click();
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Orden enviada.'));
   check(await page.locator('#myRows').getByText('Recibida · pendiente de revisión').isVisible(),'Interfaz paciente: sesión local real, subida real y envío');
   await page.locator('#logout').click();await page.locator('#signin').waitFor();
@@ -278,6 +309,8 @@ try{
 
   const switchUI=async role=>{await page.locator('#logout').click();await loginUI(role);const item=page.locator('#orders .queue-order').filter({hasText:'Pedido '+prefix});assert.equal(await item.count(),1,role+' vista asignada');await item.getByRole('button',{name:'Abrir'}).click();await page.locator('#detail').waitFor({state:'visible'});};
   await switchUI('cashier');await nextUI('Pago conciliado',['bank']);
+  await page.locator('#logout').click();await loginUI('admin');await page.locator('#admissionAction').selectOption('pause');await page.locator('#admissionConfirm').check();await page.locator('#admissionForm button').click();await page.waitForFunction(()=>document.querySelector('#admissionState').textContent.includes('Pausada'));
+  check(!(await getGate()).accepting,'Administrador pausa desde interfaz con pedido ya abonado');
   await switchUI('lab');await nextUI('Liberado');await nextUI('Fabricación de prueba');
   await switchUI('qa');await nextUI('QA conforme',['identity','dimensions','finish','packaging']);
   await switchUI('dispatch');await nextUI('Documentos preparados');await nextUI('Retirado');await nextUI('Entrega confirmada');
@@ -290,5 +323,14 @@ try{
   assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);check(true,'Navegador no llamó a producción, OCR ni a servicios externos');
  }finally{await browser.close();web.close();}
  check((await q("select count(*)::int n from storage.objects where bucket_id='astor-rx-pilot'")).rows[0].n===3,'Recepción UI agregó exclusivamente el tercer archivo sintético local');
+ // Competing HTTP operations: the gate row serializes new inserts with a pause.
+ await adminChange('open');const gv=(await getGate()).version;
+ const raced=await Promise.all([rest('patient','astor_rx_requests','POST',rxBody()),change('admin',gv,'pause')]);
+ check(raced[1].ok&&!(await getGate()).accepting,'Pausa concurrente queda registrada');
+ check(denied(await rest('patient','astor_rx_requests','POST',rxBody())),'Tras confirmar pausa no se admite otro borrador');
+ if(raced[0].ok)check((await rest('patient','astor_rx_requests?id=eq.'+raced[0].json[0].id)).json.length===1,'Caso admitido antes de pausa se conserva');
+ else check(true,'Caso que llegó tras pausa fue rechazado');
+ const ctrlAudit=(await q('select version,(select count(*)::int from astor_order_private.pilot_admission_events) as events from astor_order_private.pilot_admission_control')).rows[0];
+ check(Number(ctrlAudit.version)===ctrlAudit.events+1,'Un evento por cambio de control confirmado; fallos no mutan');
  console.log('FULL STACK LOCAL PASS',count,'checks; Auth/Storage/PostgREST real, PostgreSQL, concurrencia; no producción.');
 }finally{await db.end();}

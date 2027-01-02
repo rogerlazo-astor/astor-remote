@@ -44,6 +44,8 @@ try{
   const me=need(await req('/auth/v1/user',{token:tokens[r]}),'identidad restaurada');assert.equal(me.id,m.users[r]);
  }
  check(true,'GoTrue real: cuatro identidades restauradas, nuevas sesiones y mismos UUID de usuario');
+ const gate=need(await rpc('patient','astor_pilot_admission_status',{}),'control restaurado');check(gate.accepting===false&&!gate.canCreate,'Restauración de caso no reabre admisiones automáticamente');
+ check((await q('select count(*)::int n from astor_order_private.pilot_admissions')).rows[0].n===0,'Restauración seleccionada no habilita invitaciones nuevas');
  check(!(await rpc('dispatch','astor_order_pilot_read',{p_id:o.id})).ok,'Sin receta privada restaurada, el pedido no es operable');
  const rx=m.objects.find(x=>x.bucket==='astor-rx-pilot'),left=m.objects.find(x=>x.name.startsWith('izquierdo')),right=m.objects.find(x=>x.name.startsWith('derecho'));
  await upload(rx);await upload(left);
