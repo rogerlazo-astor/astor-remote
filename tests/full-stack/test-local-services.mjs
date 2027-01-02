@@ -44,7 +44,7 @@ const sameBytes=(a,b)=>createHash('sha256').update(a).digest('hex')===createHash
 try{
  const version=(await q('show server_version')).rows[0].server_version;check(version.startsWith('17.'),'PostgreSQL real v17 (no PGlite)');
  await q(readFileSync(new URL('tests/full-stack/bootstrap.sql',root),'utf8'));
- for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql']){
+ for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql','supabase/staging/astor_measure_evidence_pilot.sql']){
   await q(readFileSync(new URL(f,root),'utf8'));console.log('MIGRATION LOCAL',f);
  }
  await q("notify pgrst, 'reload schema'");
@@ -97,13 +97,40 @@ try{
  check(denied(await rpc('reviewer2','astor_order_pilot_read',{p_id:oa.id})),'Otro revisor no lee pedido');
  const review={decision:'approved_synthetic',revision:1,left:{lengthCm:25,widthCm:9,source:'TEST-LEFT'},right:{lengthCm:25.2,widthCm:9.1,source:'TEST-RIGHT'}};
  const step=(role,o,action,p)=>rpc(role,'astor_order_pilot_transition',{p_id:o.id,p_version:o.version,p_action:action,p});
- async function accept(role,o){
-  const attempts=await Promise.all([1,2].map(()=>step(role,o,'review',review)));
-  check(attempts.filter(x=>x.ok).length===1,'Dos sesiones HTTP requieren una única versión de revisión');
-  o=attempts.find(x=>x.ok).json;
+ const measure=require('../../measurement.rules.js'),pattern={left:readFileSync(new URL('tests/full-stack/fixtures/left.png',root)),right:readFileSync(new URL('tests/full-stack/fixtures/right.png',root))};
+ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const hashes={left:digest(pattern.left),right:digest(pattern.right)};
+ const estimates=Object.fromEntries(['left','right'].map(side=>[side,measure.estimate({points:{calibration:[{x:20,y:20},{x:120,y:20}],length:[{x:50,y:200},{x:side==='left'?300:302,y:200}],width:[{x:200,y:155},{x:200,y:side==='left'?245:246}]},imageWidth:600,imageHeight:400,referenceCm:10,view:'dorsal',side,widthKind:'mtt',quality:{full:true,parallel:true,coplanar:true,known:true}})]));
+ assert(estimates.left.ok&&estimates.right.ok);
+ const mrpc=(role,name,p)=>rpc(role,'astor_measure_pilot_'+name,p),proofs=new Map();
+ const medRead=(role,id)=>mrpc(role,'read',{p_id:id});
+ const readMed=(role,path)=>req('/storage/v1/object/authenticated/astor-measure-pilot/'+path,{token:tokens[role]});
+ const uploadMed=(role,path,bytes)=>req('/storage/v1/object/astor-measure-pilot/'+path,{method:'POST',token:tokens[role],body:bytes,headers:{'Content-Type':'image/png','x-upsert':'false'}});
+ async function prepareEvidence(o,patient,reviewer,otherPatient){
+  check(denied(await mrpc(otherPatient,'start',{p_id:o.id,p_version:o.version,p_left_ext:'png',p_right_ext:'png'})),'Otro paciente no crea evidencia de pedido');
+  let evidence=need(await mrpc(patient,'start',{p_id:o.id,p_version:o.version,p_left_ext:'png',p_right_ext:'png'}),'borrador medición');
+  const e=evidence.evidence;
+  const submit={p_id:o.id,p_version:evidence.orderVersion,p_evidence:e.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_estimates:estimates};
+  check(denied(await mrpc(patient,'submit',submit)),'No se envía evidencia sin bytes');
+  for(const side of ['left','right']){const path=e[side+'Path'];check(!(await uploadMed(otherPatient,path,pattern[side])).ok,'Paciente ajeno no sube patrón');need(await uploadMed(patient,path,pattern[side]),'subir patrón');}
+  evidence=need(await mrpc(patient,'submit',submit),'enviar ambos patrones');
+  for(const side of ['left','right']){const b=await readMed(reviewer,e[side+'Path']);check(b.ok&&sameBytes(b.bytes,pattern[side]),'Revisor descarga original de lado '+side+' y hash');check(!(await readMed(otherPatient,e[side+'Path'])).ok,'Tercero no lee patrón');}
+  const immutable=await req('/storage/v1/object/astor-measure-pilot/'+e.leftPath,{method:'PUT',token:tokens[patient],body:pattern.left,headers:{'Content-Type':'image/png','x-upsert':'true'}});
+  check(!immutable.ok,'Original de medición enviado no se sobrescribe');
+  proofs.set(o.id,evidence.evidence);return evidence;
+ }
+ async function accept(role,o,patient,otherPatient){
+  check(denied(await step(role,o,'review',review)),'Ruta anterior de revisión no libera fixture sin evidencia');
+  const v=await prepareEvidence(o,patient,role,otherPatient);
+  const p={p_id:o.id,p_version:v.orderVersion,p_evidence:v.evidence.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_left:review.left,p_right:review.right};
+  check(denied(await mrpc(role,'review',{...p,p_left_sha:hashes.right})),'Hash no coincide con original de lado');
+  const attempts=await Promise.all([1,2].map(()=>mrpc(role,'review',p)));
+  check(attempts.filter(x=>x.ok).length===1,'Dos sesiones HTTP: única revisión vinculada');
+  o=attempts.find(x=>x.ok).json;check(o.technical.evidenceId===v.evidence.id,'Revisión exacta vinculada al pedido');
   return need(await step(role,o,'accept',{acceptanceRef:'TEST-ACCEPT',totalCLP:o.quote.totalCLP}),'aceptación');
  }
- oa=await accept('reviewer',oa);ob=await accept('reviewer2',ob);
+ oa=await accept('reviewer',oa,'patient','patient2');
+ ob=await accept('reviewer2',ob,'patient2','patient');
  const pay=(o,ref='TEST-SAME')=>({method:'synthetic_transfer',verifiedAgainst:'bank_fixture',accountRef:'TEST-ACCOUNT',transactionRef:ref,amountCLP:o.quote.totalCLP,receivedDate:day});
  check(denied(await step('cashier',oa,'pay',{...pay(oa),amountCLP:1})),'PostgREST no acepta abono parcial');
  const payAttempts=await Promise.all([step('cashier',oa,'pay',pay(oa)),step('cashier2',ob,'pay',pay(ob))]);
@@ -111,7 +138,10 @@ try{
  if(payAttempts[0].ok){oa=payAttempts[0].json;ob=need(await step('cashier2',ob,'pay',pay(ob,'TEST-SECOND')),'segundo pago distinto');}else{ob=payAttempts[1].json;oa=need(await step('cashier',oa,'pay',pay(oa,'TEST-SECOND')),'segundo pago distinto');}
  const cashierView=need(await rpc('cashier','astor_order_pilot_read',{p_id:oa.id}),'caja scoped');check(!('technical' in cashierView),'Caja no recibe medidas en API real');
  const labView=need(await rpc('lab','astor_order_pilot_read',{p_id:oa.id}),'lab scoped');check(!('payment' in labView),'Laboratorio no recibe pago completo en API real');
- const releaseAttempts=await Promise.all([1,2].map(()=>step('lab',oa,'release',{receiptRef:'TEST-REC'})));
+ check(denied(await step('lab',oa,'release',{receiptRef:'TEST-REC'})),'Liberación anterior sin cotejo de evidencia bloqueada');
+ const releasePayload=async o=>{const v=need(await medRead('lab',o.id),'lab evidencia');for(const side of ['left','right']){const b=await readMed('lab',v.evidence[side+'Path']);assert(b.ok&&sameBytes(b.bytes,pattern[side]));}return {p_id:o.id,p_version:o.version,p_evidence:v.evidence.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_receipt:'TEST-REC'}};
+ const payload=await releasePayload(oa);
+ const releaseAttempts=await Promise.all([1,2].map(()=>mrpc('lab','release',payload)));
  check(releaseAttempts.filter(x=>x.ok).length===1,'Liberación concurrente única');oa=releaseAttempts.find(x=>x.ok).json;
  oa=need(await step('lab',oa,'manufacture',{batchRef:'TEST-BATCH'}),'lote');
  oa=need(await step('qa',oa,'qa',{qaRef:'TEST-QA',identity:true,dimensions:true,finish:true,packaging:true,result:'pass'}),'QA');
@@ -121,12 +151,27 @@ try{
  oa=need(await step('dispatch',oa,'handover',{pickupRef:'TEST-RETIRE',date:day}),'retiro');
  oa=need(await step('dispatch',oa,'receive',{receiptRef:'TEST-RECEIVED',date:day}),'entrega');
  check(oa.status==='delivered'&&oa.documents.mode==='synthetic_not_dte','Recorrido real API completo sin operación externa');
+ // Simulate a missing original through authorized service API in isolated test only.
+ const e2=proofs.get(ob.id);
+ const gone=await req('/storage/v1/object/astor-measure-pilot/'+e2.rightPath,{method:'DELETE',key:service,token:service});
+ check(gone.ok&&!(await readMed('lab',e2.rightPath)).ok,'Original faltante no se descarga');
+ check(denied(await mrpc('lab','release',{p_id:ob.id,p_version:ob.version,p_evidence:e2.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_receipt:'TEST-REC'})),'Falta original: servidor impide liberación');
+ need(await req('/storage/v1/object/astor-measure-pilot/'+e2.rightPath,{method:'POST',key:service,token:service,body:pattern.right,headers:{'Content-Type':'image/png','x-upsert':'false'}}),'restaurar bytes sintéticos');
+ check((await readMed('lab',e2.rightPath)).ok,'Original sintético recuperado en Storage (no restauración total de base)');
  // Revoke memberships WITHOUT replacing previously issued JWTs.
  await q("update public.astor_intake_members set active=false where user_id=$1",[users.patient2]);
  check(!(await download('patient2',b.path)).ok,'Revocación de paciente impide bytes usando JWT antiguo');
  check(denied(await rpc('reviewer2','astor_order_pilot_read',{p_id:ob.id})),'Revocación clínica impide leer pedido con JWT antiguo');
+ check(!(await readMed('patient2',e2.leftPath)).ok,'Revocación del paciente impide lectura de medición');
+ await q("update public.astor_intake_members set active=true where user_id=$1",[users.patient2]);
  await q("update astor_order_private.operators set active=false where user_id=$1 and role='lab'",[users.lab]);
- check(denied(await step('lab',ob,'release',{receiptRef:'TEST-REC'})),'Operador revocado no libera con JWT antiguo');
+ check(denied(await mrpc('lab','release',{p_id:ob.id,p_version:ob.version,p_evidence:e2.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_receipt:'TEST-REC'})),'Operador revocado no libera con JWT antiguo');
+ await q("update astor_order_private.operators set active=true where user_id=$1 and role='lab'",[users.lab]);
+  const changed=need(await mrpc('patient2','start',{p_id:ob.id,p_version:ob.version,p_left_ext:'png',p_right_ext:'png'}),'solicitud nueva toma tras abono');
+ check(changed.orderStatus==='held','Cambio posterior al abono bloquea pedido con pago intacto');
+ check(denied(await mrpc('lab','release',{p_id:ob.id,p_version:changed.orderVersion,p_evidence:e2.id,p_left_sha:hashes.left,p_right_sha:hashes.right,p_receipt:'TEST-REC'})),'No liberar revisión antigua después de corrección');
+ await q("update public.astor_intake_members set active=false where user_id=$1",[users.patient2]);
+
  const audit=(await q('select count(*)::int events,(select sum(version)::int from astor_order_private.orders) versions from astor_order_private.events')).rows[0];
  check(audit.events===audit.versions,'Evento único por versión, sin mutaciones de intentos rechazados');
  check((await q("select count(*)::int n from storage.objects where bucket_id='astor-rx-pilot'")).rows[0].n===2,'Dos archivos exactos en bucket privado local');
@@ -142,7 +187,7 @@ try{
   }
   const file=resolve(siteRoot,'.'+pathname);if(!file.startsWith(siteRoot)||!existsSync(file)||!statSync(file).isFile()){response.writeHead(404);response.end();return;}
   response.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
-  if(['/recepcion.html','/pedido-equipo.html'].includes(pathname))response.end(readFileSync(file,'utf8').replace('connect-src https://*.supabase.co;','connect-src http://127.0.0.1:54321;'));
+  if(['/recepcion.html','/pedido-equipo.html','/medicion-piloto.html'].includes(pathname))response.end(readFileSync(file,'utf8').replace('connect-src https://*.supabase.co;','connect-src http://127.0.0.1:54321;'));
   else response.end(readFileSync(file));
  });
  await new Promise(r=>web.listen(0,'127.0.0.1',r));const webOrigin='http://127.0.0.1:'+web.address().port;
@@ -178,13 +223,34 @@ try{
    for(const k of [...checks,'confirmed'])await page.locator('#actionPanel input[name="'+k+'"]').check();
    await page.locator('#actionPanel form button[type=submit]').click();await page.waitForFunction(t=>document.querySelector('#orderTitle').textContent.includes(t),expected);
   };
+  // Actual patient order-measurement page on the same local Auth/Storage/PostgREST.
+  await page.locator('#logout').click();await page.goto(webOrigin+'/medicion-piloto.html');await loginUI('patient');
+  await page.locator('#order').selectOption(orderId);await page.locator('#capturePanel').waitFor();
+  for(const side of ['left','right']){
+   await page.locator('#'+side+'Gallery').setInputFiles({name:side+'.png',mimeType:'image/png',buffer:pattern[side]});
+   await page.waitForFunction(s=>document.querySelector('#'+s+'Result').textContent.startsWith('Marca'),side);
+   await page.locator('#'+side+'Ref').fill('10');await page.locator('#'+side+'Quality').check();
+   const canvas=page.locator('#'+side+'Canvas');
+   for(const [x,y] of [[20,20],[120,20],[50,200],[side==='left'?300:302,200],[200,155],[200,side==='left'?245:246]]){
+    await canvas.scrollIntoViewIfNeeded();const pos=await canvas.evaluate((c,p)=>{const r=c.getBoundingClientRect();return {x:p[0]*r.width/c.width,y:p[1]*r.height/c.height}},[x,y]);await canvas.click({position:pos});
+   }
+   await page.waitForFunction(s=>document.querySelector('#'+s+'Result').textContent.includes('Estimación orientativa'),side);
+  }
+  await page.locator('#confirm').check();await page.locator('#send').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Evidencia enviada'));
+  const stored=(await q('select e.order_id,e.state,e.left_sha,e.right_sha from astor_order_private.measure_evidence e join astor_order_private.orders o on o.measure_evidence_id=e.id where o.id=$1',[orderId])).rows[0];
+  check(stored.order_id===orderId&&stored.state==='submitted'&&stored.left_sha===hashes.left&&stored.right_sha===hashes.right,'Paciente vincula fotos y marcas del patrón al MISMO pedido desde UI');
+  await page.locator('#logout').click();await page.goto(webOrigin+'/pedido-equipo.html');await loginUI('reviewer');await page.locator('#orders .queue-order').filter({hasText:'Pedido '+prefix}).getByRole('button',{name:'Abrir'}).click();
+  await page.locator('#actionPanel .measure-proof-grid img').first().waitFor();
+  for(const [k,val] of [['leftL','25'],['leftW','9'],['rightL','25.2'],['rightW','9.1'],['leftSource','TEST-REGLE-LEFT'],['rightSource','TEST-REGLE-RIGHT']]){assert.equal(await page.locator('#actionPanel input[name="'+k+'"]').inputValue(),'');await page.locator('#actionPanel input[name="'+k+'"]').fill(val);}
   await nextUI('Revisado (ficticio)');await nextUI('Aceptado');
+
   const switchUI=async role=>{await page.locator('#logout').click();await loginUI(role);const item=page.locator('#orders .queue-order').filter({hasText:'Pedido '+prefix});assert.equal(await item.count(),1,role+' vista asignada');await item.getByRole('button',{name:'Abrir'}).click();await page.locator('#detail').waitFor({state:'visible'});};
   await switchUI('cashier');await nextUI('Pago conciliado',['bank']);
   await switchUI('lab');await nextUI('Liberado');await nextUI('Fabricación de prueba');
   await switchUI('qa');await nextUI('QA conforme',['identity','dimensions','finish','packaging']);
   await switchUI('dispatch');await nextUI('Documentos preparados');await nextUI('Retirado');await nextUI('Entrega confirmada');
-  const actual=(await q('select status,version,documents from astor_order_private.orders where id=$1',[orderId])).rows[0];check(actual.status==='delivered'&&Number(actual.version)===10&&actual.documents.mode==='synthetic_not_dte','Interfaz de equipo: cinco roles y recorrido completo a entrega, respaldado en Postgres');
+  const actual=(await q('select status,version,documents from astor_order_private.orders where id=$1',[orderId])).rows[0];check(actual.status==='delivered'&&Number(actual.version)===12&&actual.documents.mode==='synthetic_not_dte','Interfaz de equipo: cinco roles y recorrido completo a entrega, respaldado en Postgres');
+  const tech=(await q('select technical from astor_order_private.orders where id=$1',[orderId])).rows[0].technical;check(tech.leftSha===hashes.left&&tech.rightSha===hashes.right&&tech.left.source==='TEST-REGLE-LEFT'&&tech.evidenceRevision===1,'Entrega conserva evidencia y medición independiente de cada lado');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));check(true,'Portal de pedidos se adapta a pantalla móvil');
   await page.locator('#logout').click();await page.locator('[name=email]').fill('astor-ci-patient@example.com');await page.locator('[name=password]').fill(pass);await page.locator('#signin button').click();
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Operación bloqueada'));assert(!(await page.locator('#portal').isVisible()));check(true,'Paciente real autenticado no puede entrar al panel de pedidos');
