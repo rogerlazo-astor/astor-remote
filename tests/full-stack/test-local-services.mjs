@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash,randomUUID} from 'node:crypto';
-import {createVerifier} from './trusted-verifier.mjs';
 import {exportCase} from './recovery-bundle.mjs';
 import {createServer} from 'node:http';
 import {existsSync,statSync} from 'node:fs';
@@ -31,7 +30,11 @@ const pass=process.env.ASTOR_RECOVERY_TEST_PASSWORD||'Test-Only!'+randomUUID();
 const roles=['reviewer','reviewer2','patient','patient2','cashier','cashier2','lab','qa','dispatch','admin'];
 const users={},tokens={};
 const apiOrigin=api.origin;
-const verify=createVerifier({origin:apiOrigin,anon,service});
+const frontOrigin='http://127.0.0.1:4173';
+async function edge(token,body,origin=frontOrigin){
+ return req('/functions/v1/astor-trusted-verify',{method:'POST',token,body,headers:{Origin:origin}});
+}
+async function verify(token,body){const r=await edge(token,body);if(!r.ok||!r.json?.verified)throw Error('Edge verification denied HTTP '+r.status);assert.ok([frontOrigin,'*'].includes(r.cors),'Gateway permite lectura al portal autorizado');return r.json;}
 const verified=(role,o,e,phase)=>verify(tokens[role],{orderId:o.id,version:Number(o.version),evidenceId:e.id,phase});
 async function rejects(p){try{await p;return false}catch{return true}}
 async function req(path,{method='GET',token=null,key=anon,body,headers={}}={}){
@@ -39,7 +42,7 @@ async function req(path,{method='GET',token=null,key=anon,body,headers={}}={}){
  const opts={method,headers:{apikey:key,...token?{Authorization:'Bearer '+token}:{},...headers}};
  if(body!==undefined){if(Buffer.isBuffer(body))opts.body=body;else {opts.body=JSON.stringify(body);opts.headers['Content-Type']='application/json';}}
  const r=await fetch(u,opts);const bytes=Buffer.from(await r.arrayBuffer());let json=null;try{json=JSON.parse(bytes.toString('utf8'))}catch{}
- return {ok:r.ok,status:r.status,json,bytes};
+ return {ok:r.ok,status:r.status,json,bytes,cors:r.headers.get('access-control-allow-origin')};
 }
 function need(r,label){if(!r.ok)throw Error(label+' HTTP '+r.status+' '+String(r.json?.message||r.json?.error||r.json?.msg||'').slice(0,150));return r.json;}
 const rest=(role,path,method='GET',body)=>req('/rest/v1/'+path,{method,token:tokens[role],body,headers:{Prefer:'return=representation'}});
@@ -49,7 +52,7 @@ const sameBytes=(a,b)=>createHash('sha256').update(a).digest('hex')===createHash
 try{
  const version=(await q('show server_version')).rows[0].server_version;check(version.startsWith('17.'),'PostgreSQL real v17 (no PGlite)');
  await q(readFileSync(new URL('tests/full-stack/bootstrap.sql',root),'utf8'));
- for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql','supabase/staging/astor_measure_evidence_pilot.sql','supabase/staging/astor_trusted_evidence_pilot.sql','supabase/staging/astor_admission_pilot.sql']){
+ for(const f of ['supabase/migrations/20261230_remote_intake_pilot.sql','supabase/migrations/20261230_intake_file_policy_fix.sql','supabase/migrations/20261230_early_prescription_pilot.sql','supabase/migrations/20261230_commercial_leads.sql','supabase/migrations/20261230_catalog_reference_and_routes.sql','supabase/migrations/20261230_prescription_reference_quote.sql','supabase/staging/astor_quote_pilot.sql','supabase/staging/astor_order_pilot.sql','supabase/staging/astor_order_interface_pilot.sql','supabase/staging/astor_measure_evidence_pilot.sql','supabase/staging/astor_trusted_evidence_pilot.sql','supabase/staging/astor_admission_pilot.sql','supabase/staging/astor_verifier_limits_pilot.sql']){
   await q(readFileSync(new URL(f,root),'utf8'));console.log('MIGRATION LOCAL',f);
  }
  await q("notify pgrst, 'reload schema'");
@@ -152,10 +155,31 @@ try{
   check(denied(await mrpc(role,'review',{...p,p_left_sha:hashes.right})),'Hash no coincide con original de lado');
   check(denied(await mrpc(role,'review',p)),'Revisión directa con hashes correctos pero sin servidor bloqueada');
   check(denied(await rpc(role,'astor_trusted_pilot_prepare',{p_id:o.id,p_version:v.orderVersion,p_evidence:v.evidence.id,p_actor:users[role],p_phase:'review'})),'RPC privilegiado inaccesible al revisor');
+  check(denied(await rpc(role,'astor_verifier_pilot_reserve',{p_id:o.id,p_version:v.orderVersion,p_evidence:v.evidence.id,p_actor:users[role],p_phase:'review',p_session:users[role]})),'Reserva de cuota solo servidor');
+  if(role==='reviewer'){
+   const input={orderId:o.id,version:v.orderVersion,evidenceId:v.evidence.id,phase:'review'};
+   const before=(await q('select count(*)::int n from astor_order_private.verifier_attempts')).rows[0].n;
+   const foreign=await edge(tokens[role],input,'https://other.example');check(foreign.status===403&&foreign.json?.verified===false,'Edge deniega origen distinto aun si gateway publica CORS wildcard');
+   check(denied(await edge(tokens[role],{...input,actor:users[role]})),'Edge rechaza actor enviado por cliente');
+   const preflight=await fetch(apiOrigin+'/functions/v1/astor-trusted-verify',{method:'OPTIONS',headers:{Origin:frontOrigin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,apikey,content-type'}});
+   const allowedCors=preflight.headers.get('access-control-allow-origin');
+   console.log('EDGE local preflight HTTP',preflight.status,'CORS',allowedCors===frontOrigin?'exact':allowedCors==='*'?'gateway-wildcard':'none');
+   check(preflight.ok&&[frontOrigin,'*'].includes(allowedCors),'Preflight permite portal; respuesta real debe limitar origen');
+   const noUser=await edge(null,input);check(!noUser.ok,'Edge sin JWT de usuario rechaza petición');
+   const t=need(await req('/auth/v1/token?grant_type=password',{method:'POST',body:{email:'astor-ci-reviewer@example.com',password:pass}}),'segunda sesión');
+   const out=await req('/auth/v1/logout?scope=local',{method:'POST',token:t.access_token});
+   check(out.ok&&denied(await edge(t.access_token,input)),'Sesión terminada no obtiene cotejo en Edge');
+   check((await q('select count(*)::int n from astor_order_private.verifier_attempts')).rows[0].n===before,'Rechazos no reservaron cuota');
+   const sid=JSON.parse(Buffer.from(tokens[role].split('.')[1],'base64url')).session_id;
+   await q("insert into astor_order_private.verifier_attempts(actor_id,session_id,order_id,evidence_id,order_version,phase) select $1,$2,$3,$4,$5,'review' from generate_series(1,10)",[users[role],sid,o.id,v.evidence.id,v.orderVersion]);
+   check((await edge(tokens[role],input)).status===429,'Cuota persistente rechaza 11º intento dentro de cinco minutos');
+   await q('delete from astor_order_private.verifier_attempts where actor_id=$1',[users[role]]);
+  }
   const orderVersion={...o,version:v.orderVersion};
   check(await rejects(verified(patient,orderVersion,v.evidence,'review')),'Paciente no solicita cotejo privilegiado');
   check(await rejects(verified(role,{...orderVersion,version:1},v.evidence,'review')),'Cotejo con versión obsoleta denegado');
-  check((await verified(role,orderVersion,v.evidence,'review')).verified===true,'Servidor descarga y comprueba los dos SHA originales con JWT profesional');
+  check((await verified(role,orderVersion,v.evidence,'review')).verified===true,'Edge real descarga y comprueba los dos SHA originales con JWT profesional');
+  check((await q('select count(*)::int n from astor_order_private.verifier_attempts where actor_id=$1 and order_id=$2 and consumed',[users[role],o.id])).rows[0].n===1,'Reserva de cotejo consumida exactamente una vez');
   const attempts=await Promise.all([1,2].map(()=>mrpc(role,'review',p)));
   check(attempts.filter(x=>x.ok).length===1,'Dos sesiones HTTP: única revisión vinculada');
   o=attempts.find(x=>x.ok).json;check(o.technical.evidenceId===v.evidence.id,'Revisión exacta vinculada al pedido');
@@ -228,31 +252,22 @@ try{
  // local API. Inject an ephemeral loopback-only config; never edit repo credentials.
  const {chromium}=require('playwright'),siteRoot=fileURLToPath(root),mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg','.svg':'image/svg+xml'};
  const web=createServer(async (request,response)=>{
-  if(request.url==='/__astor/verify'){
-   response.setHeader('Content-Type','application/json');response.setHeader('Cache-Control','no-store');
-   try{
-    if(request.method!=='POST'||request.headers.origin!=='http://127.0.0.1:'+web.address().port||!request.headers.authorization?.startsWith('Bearer '))throw Error('Solicitud no autorizada');
-    const chunks=[];let length=0;for await(const chunk of request){length+=chunk.length;if(length>2048)throw Error('Solicitud demasiado grande');chunks.push(chunk);}
-    const result=await verify(request.headers.authorization.slice(7),JSON.parse(Buffer.concat(chunks).toString('utf8')));
-    response.end(JSON.stringify(result));
-   }catch{response.statusCode=403;response.end(JSON.stringify({verified:false}));}return;
-  }
   const pathname=new URL(request.url,'http://127.0.0.1').pathname;
   if(pathname==='/recepcion.config.js'){
    response.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'});
-   response.end('window.ASTOR_RX_PILOT_CONFIG=Object.freeze('+JSON.stringify({enabled:true,mode:'synthetic-local-ci',allowedOrigin:'http://127.0.0.1:'+web.address().port,supabaseUrl:'http://127.0.0.1:54321',publishableKey:anon,allowOCR:false})+');');return;
+   response.end('window.ASTOR_RX_PILOT_CONFIG=Object.freeze('+JSON.stringify({enabled:true,mode:'synthetic-local-ci',allowedOrigin:'http://127.0.0.1:'+web.address().port,supabaseUrl:'http://127.0.0.1:54321',publishableKey:anon,allowOCR:false,allowTrustedEvidence:true})+');');return;
   }
   const file=resolve(siteRoot,'.'+pathname);if(!file.startsWith(siteRoot)||!existsSync(file)||!statSync(file).isFile()){response.writeHead(404);response.end();return;}
   response.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
   if(['/recepcion.html','/pedido-equipo.html','/medicion-piloto.html'].includes(pathname))response.end(readFileSync(file,'utf8').replace('connect-src https://*.supabase.co;','connect-src \'self\' http://127.0.0.1:54321;'));
   else response.end(readFileSync(file));
  });
- await new Promise(r=>web.listen(0,'127.0.0.1',r));const webOrigin='http://127.0.0.1:'+web.address().port;
+ await new Promise(r=>web.listen(4173,'127.0.0.1',r));const webOrigin='http://127.0.0.1:'+web.address().port;
  const browser=await chromium.launch({...process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{},args:['--no-sandbox','--disable-gpu','--no-proxy-server'],timeout:15000});
  try{
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});const bad=[],errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===webOrigin||u.origin==='http://127.0.0.1:54321'||u.protocol==='blob:'||u.protocol==='data:'){if(u.pathname.startsWith('/functions/')){bad.push('OCR');return route.abort();}return route.continue();}bad.push('external');return route.abort();});
+  await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===webOrigin||u.origin==='http://127.0.0.1:54321'||u.protocol==='blob:'||u.protocol==='data:'){if(u.pathname.startsWith('/functions/')&&u.pathname!=='/functions/v1/astor-trusted-verify'){bad.push('OCR');return route.abort();}return route.continue();}bad.push('external');return route.abort();});
   await page.goto(webOrigin+'/recepcion.html');
   const loginUI=async role=>{await page.locator('[name=email]').fill('astor-ci-'+role+'@example.com');await page.locator('[name=password]').fill(pass);await page.locator('#signin button').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='Acceso autorizado.');};
   await loginUI('patient');
