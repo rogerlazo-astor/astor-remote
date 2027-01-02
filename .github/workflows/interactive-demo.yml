@@ -1,7 +1,7 @@
 name: ASTOR piloto interactivo local
 on:
   pull_request:
-    branches: ['pilot/entrenamiento-20270102']
+    branches: ['pilot/entrenamiento-20270102','pilot/sesion-interactiva-20270102']
   workflow_dispatch:
 permissions:
   contents: read

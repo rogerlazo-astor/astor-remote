@@ -1,7 +1,7 @@
 name: Verificar piloto ASTOR Remote
 on:
   pull_request:
-    branches: ['recovery/astor-remote-20261230', 'pilot/recepcion-segura-20270101', 'pilot/cotizacion-segura-20270101', 'pilot/medicion-segura-20270102', 'pilot/pedido-seguro-20270102', 'pilot/identidad-lbm-20270102', 'pilot/integracion-local-20270102', 'pilot/panel-equipo-20270102', 'pilot/evidencia-medicion-20270102','pilot/recuperacion-evidencia-20270102','pilot/cotejo-servidor-20270102','pilot/acceso-privado-20270102','pilot/entorno-reproducible-20270102','pilot/patron-fisico-20270102']
+    branches: ['recovery/astor-remote-20261230', 'pilot/recepcion-segura-20270101', 'pilot/cotizacion-segura-20270101', 'pilot/medicion-segura-20270102', 'pilot/pedido-seguro-20270102', 'pilot/identidad-lbm-20270102', 'pilot/integracion-local-20270102', 'pilot/panel-equipo-20270102', 'pilot/evidencia-medicion-20270102','pilot/recuperacion-evidencia-20270102','pilot/cotejo-servidor-20270102','pilot/acceso-privado-20270102','pilot/entorno-reproducible-20270102','pilot/patron-fisico-20270102','pilot/sesion-interactiva-20270102']
   workflow_dispatch:
 jobs:
   verify:

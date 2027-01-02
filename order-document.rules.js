@@ -8,9 +8,9 @@
  function packet(o){
   const d=o?.documents,q=o?.quote,p=o?.payment,qa=o?.quality;
   if(!o||!['docs_ready','dispatched','handed_over','delivered'].includes(o.status)||!d||!q||!p||!qa||
-     d.mode!=='synthetic_not_dte'||d.reimbursementGuaranteed!==false||q.status!=='quote_draft'||!testRef(q.sku)||!testRef(q.catalogVersion)||
+     d.mode!=='synthetic_not_dte'||d.capture!=='manual_external_fixture'||!['TEST-BSALE','TEST-SII','TEST-OTHER'].includes(d.provider)||!['TEST-BOLETA-AFECTA','TEST-FACTURA-AFECTA','TEST-BOLETA-EXENTA','TEST-FACTURA-EXENTA'].includes(d.documentType)||!/^\d{4}-\d{2}-\d{2}$/.test(d.issuedDate||'')||!int(d.externalTotalCLP)||d.externalTotalCLP!==q.totalCLP||(q.taxTreatment==='included'&&!d.documentType.endsWith('AFECTA'))||(q.taxTreatment==='exempt'&&!d.documentType.endsWith('EXENTA'))||d.reimbursementGuaranteed!==false||q.status!=='quote_draft'||!testRef(q.sku)||!testRef(q.catalogVersion)||
      !uuid(o.id)||!uuid(o.patient_id)||!uuid(o.rx_id)||d.orderRef!==o.id||d.patientRef!==o.patient_id||d.rxRef!==o.rx_id||
-     ![d.issuerRef,d.documentRef,d.certificateRef,p.accountRef,p.transactionRef,d.transactionRef].every(testRef)||
+     d.issuerRef!=='TEST-ISSUER'||![d.issuerRef,d.documentRef,d.certificateRef,p.accountRef,p.transactionRef,d.transactionRef].every(testRef)||
      p.method!=='synthetic_transfer'||p.verifiedAgainst!=='bank_fixture'||d.transactionRef!==p.transactionRef||
      d.sku!==q.sku||!['pair','piece'].includes(q.unit)||d.unit!==q.unit||d.quantity!==1||
      ![q.priceCLP,q.freightCLP,q.totalCLP,d.priceCLP,d.freightCLP,d.totalCLP,p.amountCLP].every(int)||
@@ -20,7 +20,7 @@
      qa.result!=='pass'||!['identity','dimensions','finish','packaging'].every(k=>qa[k]===true)||
      !o.technical||o.technical.decision!=='approved_synthetic'||!o.release_note||!o.production||
      !/^\d{4}-\d{2}-\d{2}$/.test(p.receivedDate||''))return {ok:false,reason:'Faltan controles o los antecedentes no coinciden. No se genera certificado.'};
-  return {ok:true,patient:'PACIENTE FICTICIO',patientRun:'No corresponde a un RUN real',order:o.id,rx:o.rx_id,issuer:'Emisor legal y RUT por confirmar antes de uso real',issuerRef:d.issuerRef,site:q.originSite==='arica'?'Arica':'Iquique',documentRef:d.documentRef,certificateRef:d.certificateRef,transactionRef:d.transactionRef,product:'PAR/ARTÍCULO FICTICIO · '+q.sku,unit:q.unit==='pair'?'Par':'Pieza',quantity:d.quantity,priceCLP:q.priceCLP,freightCLP:q.freightCLP,totalCLP:q.totalCLP,tax:q.taxTreatment==='included'?'Incluido (simulación)':'Exento (simulación)',delivery:q.deliveryMode==='pickup'?'Retiro en sede':'Despacho separado',date:p.receivedDate,mode:'MUESTRA · NO DTE · SIN VALIDEZ COMERCIAL NI CLÍNICA'};
+  return {ok:true,patient:'PACIENTE FICTICIO',patientRun:'No corresponde a un RUN real',order:o.id,rx:o.rx_id,issuer:'Emisor legal y RUT por confirmar antes de uso real',issuerRef:d.issuerRef,site:q.originSite==='arica'?'Arica':'Iquique',documentRef:d.documentRef,documentType:d.documentType,provider:d.provider,issuedDate:d.issuedDate,certificateRef:d.certificateRef,transactionRef:d.transactionRef,product:'PAR/ARTÍCULO FICTICIO · '+q.sku,unit:q.unit==='pair'?'Par':'Pieza',quantity:d.quantity,priceCLP:q.priceCLP,freightCLP:q.freightCLP,totalCLP:q.totalCLP,tax:q.taxTreatment==='included'?'Incluido (simulación)':'Exento (simulación)',delivery:q.deliveryMode==='pickup'?'Retiro en sede':'Despacho separado',date:p.receivedDate,mode:'MUESTRA · NO DTE · SIN VALIDEZ COMERCIAL NI CLÍNICA'};
  }
  return {packet};
 });

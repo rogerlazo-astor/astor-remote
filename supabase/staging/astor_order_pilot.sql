@@ -192,14 +192,21 @@ begin
   else next_status:='held';o.hold_reason:='TEST-QA-FAILED';end if;
   o.quality:=p||jsonb_build_object('inspector',a,'checkedAt',now());
  when 'docs' then
-  if o.status<>'qa_passed' or not astor_order_private.keys_exact(p,array['patientRef','rxRef','orderRef','issuerRef','documentRef','certificateRef','transactionRef','sku','unit','quantity','priceCLP','freightCLP','totalCLP'])
+  if o.status<>'qa_passed' or not astor_order_private.keys_exact(p,array['patientRef','rxRef','orderRef','issuerRef','documentRef','documentType','provider','issuedDate','externalTotalCLP','certificateRef','transactionRef','sku','unit','quantity','priceCLP','freightCLP','totalCLP'])
     or p->>'patientRef' is distinct from o.patient_id::text or p->>'rxRef' is distinct from o.rx_id::text or p->>'orderRef' is distinct from o.id::text
-    or not astor_order_private.test_ref(p->>'issuerRef') or not astor_order_private.test_ref(p->>'documentRef') or not astor_order_private.test_ref(p->>'certificateRef')
+    or p->>'issuerRef' is distinct from 'TEST-ISSUER' or not astor_order_private.test_ref(p->>'documentRef') or not astor_order_private.test_ref(p->>'certificateRef')
+    or coalesce(p->>'provider','') not in ('TEST-BSALE','TEST-SII','TEST-OTHER')
+    or coalesce(p->>'documentType','') not in ('TEST-BOLETA-AFECTA','TEST-FACTURA-AFECTA','TEST-BOLETA-EXENTA','TEST-FACTURA-EXENTA')
+    or (o.quote->>'taxTreatment'='included' and right(p->>'documentType',6)<>'AFECTA')
+    or (o.quote->>'taxTreatment'='exempt' and right(p->>'documentType',6)<>'EXENTA')
+    or not astor_order_private.date_ok(p->>'issuedDate',((o.created_at at time zone 'America/Santiago')::date))
+    or not astor_order_private.number_eq(p->'externalTotalCLP',(o.quote->>'totalCLP')::numeric)
     or p->>'transactionRef' is distinct from o.payment->>'transactionRef' or p->>'sku' is distinct from o.quote->>'sku' or p->>'unit' is distinct from o.quote->>'unit'
     or not astor_order_private.number_eq(p->'quantity',1) or not astor_order_private.number_eq(p->'priceCLP',(o.quote->>'priceCLP')::numeric) or not astor_order_private.number_eq(p->'freightCLP',(o.quote->>'freightCLP')::numeric) or not astor_order_private.number_eq(p->'totalCLP',(o.quote->>'totalCLP')::numeric) then raise exception 'Paquete documental: paciente, receta, pedido, transacción, producto, unidad y montos deben coincidir';end if;
-  o.document_key:=(p->>'issuerRef')||':'||(p->>'documentRef');
+  -- The issuer + document type + folio identifies the external DTE, not the platform or site. TEST only.
+  o.document_key:=(p->>'issuerRef')||':'||(p->>'documentType')||':'||(p->>'documentRef');
   o.certificate_key:=(p->>'issuerRef')||':'||(p->>'certificateRef');
-  o.documents:=p||jsonb_build_object('mode','synthetic_not_dte','reimbursementGuaranteed',false,'preparedBy',a,'preparedAt',now());next_status:='docs_ready';
+  o.documents:=p||jsonb_build_object('mode','synthetic_not_dte','capture','manual_external_fixture','reimbursementGuaranteed',false,'preparedBy',a,'preparedAt',now());next_status:='docs_ready';
  when 'handover' then
   if o.status<>'docs_ready' or o.documents is null then raise exception 'QA y documentos requeridos antes de despacho/retiro';end if;
   if o.delivery_mode='shipping' then
