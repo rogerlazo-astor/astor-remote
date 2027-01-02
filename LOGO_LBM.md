@@ -1,0 +1,5 @@
+# Identidad gráfica LBM · ASTOR Remote Clinic
+
+Roger entregó el logotipo LBM del Laboratorio de Biomecánica de la Marcha el 1 de enero de 2027 (Arica). Se conserva la imagen JPEG original, sin comprimir ni recrear: `assets/lbm-logo.jpg`, 2048 × 1127, SHA-256 `6de1cacc19bf4625a014c88c7d19ac782cf665e14573c48e1481c841a591e98e`. No contiene EXIF. Se presenta completa, sin distorsionar ni cambiar colores, en las pantallas de paciente/equipo, portada, recepción, gestión, pruebas de receta/reconocimiento y visor de pedido. Los documentos de orden, informe, fichas de LAB y certificado muestran el mismo arte. La marca ASTOR Remote Clinic permanece en texto. El icono cuadrado de navegador/PWA encuadra visualmente el emblema izquierdo mediante SVG que conserva los bytes del JPEG. Cache actualizada. No se modificó la web ajena de pasajes ni lógica de salud/pagos.
+
+Pruebas: integridad de imagen, 7 vistas a 390/1280 px en Chromium real, sin desbordamiento/tráfico externo y verificación de azul/verde renderizados en el icono. Certificado ficticio A4 una página. Rama de prueba exclusivamente; no habilita producción ni cambia datos.

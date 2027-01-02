@@ -3,9 +3,10 @@
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>ASTOR Remote Clinic | Recepción de receta (piloto)</title>
-<link rel="icon" href="icon.svg"><link rel="stylesheet" href="recepcion.css"></head>
+<link rel="icon" href="icon.svg?v=20270102"><link rel="stylesheet" href="recepcion.css"><link rel="stylesheet" href="brand-lbm.css?v=20270102"><!-- shared LBM artwork -->
+</head>
 <body>
-<header><div class="shell top"><a class="brand" href="remote.html"><img src="icon.svg" alt=""><span>ASTOR <small>Remote Clinic</small></span></a><button id="logout" hidden>Cerrar sesión</button></div></header>
+<header><div class="shell top"><a class="brand" href="remote.html"><img class="lbm-logo" src="assets/lbm-logo.jpg" alt="Laboratorio de Biomecánica de la Marcha (LBM)"><span>ASTOR <small>Remote Clinic</small></span></a><button id="logout" hidden>Cerrar sesión</button></div></header>
 <main class="shell">
 <div class="notice"><strong>Prueba interna por invitación</strong> Usa únicamente órdenes ficticias, sin nombres, RUT, diagnósticos ni fotos de pacientes reales. No emite cotizaciones definitivas ni realiza cobros.</div>
 <section id="login" class="card login"><div><p class="eyebrow">Atención con orden médica</p><h1>Comienza con tu receta.</h1><p>No necesitas completar las medidas de tus pies para enviar una orden de prueba al equipo.</p></div><form id="signin"><label>Correo de prueba<input type="email" name="email" required autocomplete="username"></label><label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label><button class="primary">Ingresar al piloto</button></form></section>
