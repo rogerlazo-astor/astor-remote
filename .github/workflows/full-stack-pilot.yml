@@ -1,0 +1,48 @@
+name: Piloto ASTOR — servicios reales locales
+on:
+  pull_request:
+    branches: ['pilot/identidad-lbm-20270102']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: astor-local-stack-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  local-auth-storage:
+    # Public repository + standard Ubuntu runner: no new hosted Supabase or paid runner.
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar CLI fijada y cliente PostgreSQL
+        run: npm install --prefix "$RUNNER_TEMP/astor-local-tools" --no-audit --no-fund --no-package-lock supabase@3.8.0 pg@8.23.1 playwright@1.58.2
+      - name: Arrancar Supabase local aislado y probar APIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_ID
+          export NODE_PATH="$RUNNER_TEMP/astor-local-tools/node_modules"
+          CLI="$RUNNER_TEMP/astor-local-tools/node_modules/.bin/supabase"
+          WORK="$(mktemp -d "$RUNNER_TEMP/astor-local-ci.XXXXXX")"
+          STATUS="$WORK/status.env"
+          "$CLI" --version
+          "$CLI" init --workdir "$WORK"
+          test ! -f "$WORK/supabase/.temp/project-ref"
+          trap '"$CLI" stop --workdir "$WORK" --no-backup >/dev/null 2>&1 || true; rm -f "$STATUS"' EXIT
+          # The runner is disposable, no production secrets nor link commands.
+          if ! "$CLI" start --workdir "$WORK" --exclude realtime,studio,edge-runtime,logflare,vector,supavisor,postgres-meta > "$WORK/start.log" 2>&1; then
+            grep -Ei 'error|failed|unhealthy|timeout' "$WORK/start.log" | tail -20 || true
+            exit 1
+          fi
+          "$CLI" status --workdir "$WORK" -o env --override-name api.url=ASTOR_CI_URL --override-name db.url=ASTOR_CI_DB --override-name auth.anon_key=ASTOR_CI_ANON --override-name auth.service_role_key=ASTOR_CI_SERVICE > "$STATUS"
+          chmod 600 "$STATUS"
+          CHROMIUM_PATH="$(command -v google-chrome)" node tests/full-stack/test-local-services.mjs "$STATUS"
