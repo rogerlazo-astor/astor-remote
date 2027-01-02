@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es-CL"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hmLYLsShENaVXekaEz5nCLz9XdOJwVgH9LDURhNvxOE=' 'sha256-MvXOPc7zYPzGqqTbd95lhxSzOx/iaJ91kZV5PeqjTNc='; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ASTOR LBM · ensayo físico de patrones</title>
+<style>
+:root{color-scheme:light;font:16px system-ui,sans-serif;background:#eef4f5;color:#173044;--teal:#087e88;--navy:#142b3d;--line:#c6d4dc}*{box-sizing:border-box}body{margin:0}header{background:var(--navy);color:white;padding:18px 14px}header div,main,footer{max-width:760px;margin:auto}header .brand{font-size:12px;letter-spacing:1.8px;font-weight:800;color:#b8e7e6}h1{font-size:24px;line-height:1.15;margin:7px 0}header p{margin:5px 0;color:#ddeded}main{padding:14px 10px 28px}.notice{border-left:5px solid #dd9838;background:#fff4e2;border-radius:9px;padding:12px;margin-bottom:12px;color:#553c11}section{border:1px solid var(--line);background:white;border-radius:14px;padding:14px;margin:12px 0;box-shadow:0 2px 6px #142b3d09}h2{font-size:18px;color:var(--teal);margin:0 0 9px}h3{font-size:16px;margin:10px 0}p{line-height:1.48;margin:6px 0 12px}.subtle{color:#516775;font-size:14px}label{display:block;font-weight:600;margin:8px 0}input,select,textarea,button{font:inherit}input[type=number],input[type=text],select,textarea{display:block;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;color:var(--navy);background:#fff;min-height:44px}input:disabled{background:#f3f5f6}input[type=file]{display:block;width:100%;max-width:100%;margin:8px 0;font-size:14px}button{border:1px solid var(--teal);border-radius:8px;background:#fff;color:#075c64;min-height:44px;padding:8px 12px;font-weight:700;cursor:pointer}button.primary{background:var(--teal);color:#fff}button:disabled{opacity:.5;cursor:default}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.grid label{font-size:13px;line-height:1.35;display:flex;flex-direction:column;gap:4px}.grid label input{margin-top:auto}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:9px 0}.quality{display:flex;align-items:flex-start;gap:10px;font-weight:500;font-size:14px}.quality input{flex:none;width:20px;height:20px;margin:0}.markGuide{background:#e6f4f4;border-radius:8px;padding:11px;font-weight:700;min-height:48px;position:sticky;top:0;z-index:1}.markGuide[data-tone="error"]{background:#fff0ef;color:#9e2225}.imageWrap{overflow:auto;background:#edf1f2;border-radius:8px;max-height:62vh;overscroll-behavior:contain;min-height:40px}canvas{display:block;width:100%;height:auto;cursor:crosshair;outline:none}canvas.zoom15{width:150%;max-width:none}canvas.zoom2{width:200%;max-width:none}.tag{display:inline-block;padding:4px 8px;border-radius:6px;background:#e6f4f4;color:#075c64;font-size:13px;font-weight:700}.error{color:#9e2225}.tableWrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;border-bottom:1px solid var(--line);padding:8px 5px;vertical-align:top}th{background:#edf5f5}footer{padding:0 14px 28px;font-size:13px;color:#516775}textarea{font-size:13px;min-height:140px;white-space:pre-wrap}.danger{color:#9e2225;border-color:#ca7171}.metrics{font-weight:700;font-size:14px}.big{font-size:20px;font-weight:800}.blocked{font-weight:700;color:#8a5412}noscript{display:block;padding:12px;background:#fbe8e3;color:#8a2222}[hidden]{display:none!important}@media(max-width:360px){.grid{grid-template-columns:1fr}.grid label{font-size:14px}}
+</style></head>
+<body><header><div><div class="brand">ASTOR · LBM | PRUEBA PRIVADA</div><h1>Verifica la medición con tu teléfono</h1><p>Dos patrones impresos · tres fotos de cada uno</p></div></header>
+<main><noscript>Este archivo necesita un navegador que permita JavaScript. Ábrelo desde Descargas con un navegador, o envía las fotos de los patrones y sus medidas físicas.</noscript>
+<div class="notice"><strong>Solo patrones de papel.</strong> No fotografíes pies, recetas, personas ni documentos reales. No hay conexión, cuenta, envío ni registro clínico. El cálculo no determina una tolerancia clínica.</div>
+<section><h2>1. Mide el papel con una regla</h2><p class="subtle">Imprime los dos patrones A4 al 100 % (no ajustar a página). Usa las medidas físicas reales, no las nominales. No escribas nombres.</p>
+<label>Patrón<select id="pattern"><option value="A">A · izquierdo (250 × 90 mm nominal)</option><option value="B">B · derecho (252 × 91 mm nominal)</option></select></label>
+<div class="grid"><label>Referencia roja (mm)<input id="reference" type="number" min="1" max="1000" step="0.1" inputmode="decimal" placeholder="100"></label><label>Largo azul (mm)<input id="actualLength" type="number" min="1" max="1000" step="0.1" inputmode="decimal" placeholder="250"></label><label>Ancho verde (mm)<input id="actualWidth" type="number" min="1" max="1000" step="0.1" inputmode="decimal" placeholder="90"></label></div>
+<p id="physicalStatus" class="subtle">Introduce las tres medidas reales.</p><label>Teléfono / modelo (opcional, sin nombre personal)<input id="device" type="text" maxlength="50" placeholder="Ej. Samsung A54"></label>
+</section>
+<section><h2>2. Captura una nueva foto</h2><p>Fotografía desde arriba, hoja extendida, completa y con buena luz. Cambia la posición del teléfono entre cada repetición.</p>
+<label>Tomar foto (si tu navegador habilita cámara)<input id="camera" type="file" accept="image/jpeg,image/png" capture="environment"></label><label>O seleccionar foto de la galería<input id="gallery" type="file" accept="image/jpeg,image/png"></label>
+<p id="fileStatus" class="subtle">Sin foto. JPG o PNG, hasta 10 MB.</p>
+<div id="qualityPanel" hidden><h3>Comprueba la toma</h3><label class="quality"><input id="qFull" type="checkbox">Está la hoja completa, sin recortes.</label><label class="quality"><input id="qParallel" type="checkbox">Cámara perpendicular a la hoja.</label><label class="quality"><input id="qCoplanar" type="checkbox">Papel plano, sin pliegues ni inclinación.</label><label class="quality"><input id="qKnown" type="checkbox">Medí la referencia física y la veo claramente.</label></div>
+<div id="marksPanel" hidden><h2>3. Marca las 6 cruces</h2><p id="markGuide" class="markGuide" aria-live="polite">Primero confirma la referencia.</p>
+<div class="actions"><button id="zoom" type="button">Acercar 1×</button><button id="undo" type="button" disabled>Deshacer</button><button id="resetMarks" type="button" disabled>Rehacer marcas</button></div>
+<div class="imageWrap"><canvas id="canvas" width="1" height="1" aria-label="Fotografía del patrón con marcas"></canvas></div>
+<p class="subtle">Toca el centro de cada cruz: roja de referencia, azul de largo y verde de ancho. Desliza dentro del recuadro si lo amplías.</p>
+<p id="estimate" class="metrics" aria-live="polite"></p><div class="actions"><button type="button" class="primary" id="save" disabled>Guardar repetición</button><button type="button" id="discard">Descartar foto</button></div></div>
+</section>
+<section><h2>4. Resultados de esta sesión</h2><p id="progress" class="big">0 de 6 repeticiones</p><div id="results"></div><p class="subtle" id="finish">Registra tres fotos diferentes de cada patrón. Ninguna medición queda aprobada clínicamente.</p>
+<div class="actions"><button id="export" class="primary" type="button" disabled>Descargar resultados JSON</button><button id="copy" type="button" disabled>Copiar resumen</button><button id="clearPattern" type="button" class="danger">Borrar pruebas de este patrón</button></div><textarea id="summary" readonly placeholder="Aquí aparecerá un resumen numérico para revisar. No contiene fotos."></textarea><p class="subtle">La página solo conserva resultados en memoria mientras esté abierta. Descarga o copia antes de cerrarla. No se guardan fotos ni se envían datos.</p></section>
+</main><footer>ASTOR Remote · Laboratorio de Biomecánica de la Marcha. Ensayo geométrico de papel, no diagnóstico.</footer>
+<script>/* ASTOR Remote — geometric pilot only. No anatomical detection, clinical precision
+ * or server authorization. All distances use original image pixels, not display pixels. */
+(function(root,factory){
+ const api=factory();
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ else root.ASTOR_MEASURE=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+ 'use strict';
+ const sides=['left','right'], axes=['LengthCm','MttWidthCm','HeelWidthCm'];
+ const fields=sides.flatMap(side=>axes.map(axis=>side+axis));
+ const finite=n=>typeof n==='number'&&Number.isFinite(n);
+ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ function pointInImage(p,w,h){return !!p&&finite(p.x)&&finite(p.y)&&p.x>=0&&p.y>=0&&p.x<=w&&p.y<=h;}
+ function toImagePoint(p,box,w,h){
+  if(!box||!finite(box.scale)||box.scale<=0||!p)return null;
+  const q={x:(p.x-box.x)/box.scale,y:(p.y-box.y)/box.scale};
+  return pointInImage(q,w,h)?q:null;
+ }
+ function estimate({points,imageWidth,imageHeight,referenceCm,view,side,widthKind,quality}={}){
+  if(!sides.includes(side)||!['mtt','heel'].includes(widthKind))return {ok:false,reason:'Selecciona el pie y el tipo de ancho.'};
+  if(view!=='dorsal')return {ok:false,reason:'Solo la fotografía desde arriba con referencia coplanar permite una estimación. La plantar es visual.'};
+  if(!quality?.full||!quality?.parallel||!quality?.coplanar||!quality?.known)return {ok:false,reason:'Confirma referencia conocida, mismo plano, foto perpendicular y pie completo.'};
+  if(!finite(imageWidth)||!finite(imageHeight)||imageWidth<=0||imageHeight<=0||!finite(referenceCm)||referenceCm<=0)return {ok:false,reason:'Referencia o tamaño de imagen inválidos.'};
+  for(const key of ['calibration','length','width']){
+   if(!Array.isArray(points?.[key])||points[key].length!==2||!points[key].every(p=>pointInImage(p,imageWidth,imageHeight)))return {ok:false,reason:'Marca dos puntos válidos por referencia, largo y ancho.'};
+  }
+  const px=dist(...points.calibration),len=dist(...points.length),width=dist(...points.width);
+  // 20 px is a numerical input-quality guard, NOT a clinical tolerance.
+  if(px<20||len<=0||width<=0||width>=len)return {ok:false,reason:'Referencia demasiado corta en píxeles o puntos ambiguos; repite la marca.'};
+  const cmPerPx=referenceCm/px, lengthCm=len*cmPerPx,widthCm=width*cmPerPx;
+  if(!finite(lengthCm)||!finite(widthCm)||Math.round(widthCm*10)<=0||Math.round(lengthCm*10)<=Math.round(widthCm*10))return {ok:false,reason:'Resultado no interpretable; repite la toma.'};
+  return {ok:true,side,widthKind,lengthCm,widthCm,referenceCm,referencePx:px,cmPerPx,method:'photo-two-point-orientative',view,imageWidth,imageHeight,points:Object.fromEntries(['calibration','length','width'].map(k=>[k,points[k].map(p=>({x:p.x,y:p.y}))])),quality:{full:true,parallel:true,coplanar:true,known:true}};
+ }
+ function frameQuality(data){
+  if(!data?.length||data.length%4!==0)return 'unavailable';
+  let sum=0,sq=0;
+  for(let i=0;i<data.length;i+=4){const v=(data[i]+data[i+1]+data[i+2])/3;sum+=v;sq+=v*v;}
+  const n=data.length/4,m=sum/n,v=sq/n-m*m;
+  return m>35&&m<230&&v>280?'contrast':'adjust';
+ }
+ function values(r){
+  const f=r?.fields||{},v={};
+  for(const key of fields){const raw=f[key];v[key]=raw==null||String(raw).trim()===''?null:Number(raw);}
+  for(const side of sides){
+   const l=v[side+'LengthCm'],w=v[side+'MttWidthCm'],h=v[side+'HeelWidthCm'];
+   if(!finite(l)||!finite(w)||l<=0||w<=0||w>=l||(h!==null&&(!finite(h)||h<=0||h>=l)))return null;
+  }
+  return v;
+ }
+ const revision=r=>Number.isSafeInteger(r?.measurementRevision)&&r.measurementRevision>=0?r.measurementRevision:0;
+ function invalidate(r){
+  r.measurementRevision=revision(r)+1;delete r.measurementReview;
+  r.checks=r.checks||{};r.checks.fabricationProposalApproved=false;r.checks.receptionFinalConfirmation=false;
+ }
+ function saveEstimate(r,result,{source,photoId,now=new Date().toISOString()}={}){
+  if(!r||!result?.ok||!sides.includes(result.side)||!['mtt','heel'].includes(result.widthKind)||!source||!photoId)return false;
+  if(!finite(result.lengthCm)||!finite(result.widthCm)||result.widthCm<=0||result.widthCm>=result.lengthCm)return false;
+  invalidate(r); r.measurementEstimates=r.measurementEstimates||{};
+  r.measurementEstimates[result.side] ||= {};
+  r.measurementEstimates[result.side][result.widthKind]={...result,status:'estimated',source,photoId,revision:revision(r),at:now};
+  return true; // NEVER populates manufacturing or verified measurement fields.
+ }
+ function verify(r,{reviewer,leftSource,rightSource,now=new Date().toISOString()}={}){
+  const v=values(r);
+  if(!v||![reviewer,leftSource,rightSource].every(s=>typeof s==='string'&&s.trim().length>0)||reviewer.trim()!==String(r?.fields?.clinicalReviewer||'').trim())return false;
+  r.measurementReview={status:'verified-local-pilot',reviewer:reviewer.trim(),sources:{left:leftSource.trim(),right:rightSource.trim()},values:v,revision:revision(r),at:now};
+  r.checks=r.checks||{};r.checks.fabricationProposalApproved=false;r.checks.receptionFinalConfirmation=false;
+  return true;
+ }
+ function isVerified(r){
+  const a=r?.measurementReview,v=values(r);
+  return !!(a&&v&&a.status==='verified-local-pilot'&&a.revision===revision(r)&&typeof a.reviewer==='string'&&a.reviewer.trim()&&a.reviewer===String(r?.fields?.clinicalReviewer||'').trim()&&typeof a.sources?.left==='string'&&a.sources.left.trim()&&typeof a.sources?.right==='string'&&a.sources.right.trim()&&fields.every(k=>a.values?.[k]===v[k]));
+ }
+ return {fields,toImagePoint,pointInImage,estimate,frameQuality,values,invalidate,saveEstimate,verify,isVerified};
+});
+</script><script>(()=>{'use strict';
+const $=id=>document.getElementById(id),measure=window.ASTOR_MEASURE,labels=['1/6 · Cruz roja superior: inicio de la referencia','2/6 · Cruz roja inferior: fin de la referencia','3/6 · Cruz azul superior: inicio del largo','4/6 · Cruz azul inferior: fin del largo','5/6 · Cruz verde izquierda: inicio del ancho','6/6 · Cruz verde derecha: fin del ancho'];
+const patterns={A:{physical:null,trials:[]},B:{physical:null,trials:[]}},keys=['reference','actualLength','actualWidth'],checks=['qFull','qParallel','qCoplanar','qKnown'];
+let img=null,url=null,points=[],result=null,digest=null,epoch=0,busy=false,zoom=0;
+const seen=new Set(),round=n=>Math.round(n*100)/100,fmt=n=>Number(n).toLocaleString('es-CL',{minimumFractionDigits:2,maximumFractionDigits:2}),signed=n=>(n>0?'+':'')+fmt(n);
+const state=() => patterns[$('pattern').value];
+function values(){const [ref,l,w]=keys.map(k=>Number($(k).value));if(![ref,l,w].every(n=>Number.isFinite(n)&&n>=1&&n<=1000)||w>=l)return null;return {referenceMm:ref,lengthMm:l,widthMm:w};}
+function message(el,msg,error=false){$(el).textContent=msg;$(el).classList.toggle('error',error);}
+function physicalStatus(){const v=values();message('physicalStatus',state().trials.length?'Medidas físicas bloqueadas para que las repeticiones sean comparables.':v?'Medidas físicas registradas para la siguiente foto.':'Completa las tres medidas reales en milímetros.',!v);compute();}
+function draw(){const c=$('canvas'),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);if(!img)return;ctx.drawImage(img,0,0);const colors=['#d92132','#007b8b','#15952c'];for(let i=0;i<points.length;i++){const p=points[i],color=colors[Math.floor(i/2)],r=Math.max(4,c.width/100);ctx.lineWidth=Math.max(2,c.width/300);ctx.strokeStyle='#fff';ctx.fillStyle=color;ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();ctx.stroke();if(i%2===1){ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(points[i-1].x,points[i-1].y);ctx.lineTo(p.x,p.y);ctx.stroke();}}}
+function compute(){
+ result=null;$('save').disabled=true;$('undo').disabled=!points.length;$('resetMarks').disabled=!points.length;
+ if(!img)return;
+ const g=$('markGuide');g.dataset.tone='';
+ if(points.length!==6){g.textContent=labels[points.length];$('estimate').textContent='';return;}
+ const v=values();if(!v){g.textContent='Completa las medidas físicas del papel.';g.dataset.tone='error';return;}
+ const quality={full:$('qFull').checked,parallel:$('qParallel').checked,coplanar:$('qCoplanar').checked,known:$('qKnown').checked};
+ if(!Object.values(quality).every(Boolean)){g.textContent='Confirma las cuatro condiciones de calidad del patrón.';g.dataset.tone='error';$('estimate').textContent='';return;}
+ const e=measure.estimate({points:{calibration:points.slice(0,2),length:points.slice(2,4),width:points.slice(4,6)},imageWidth:img.naturalWidth,imageHeight:img.naturalHeight,referenceCm:v.referenceMm/10,view:'dorsal',side:$('pattern').value==='A'?'left':'right',widthKind:'mtt',quality});
+ if(!e.ok){g.textContent=e.reason;g.dataset.tone='error';$('estimate').textContent='';return;}
+ const l=e.lengthCm*10,w=e.widthCm*10,dl=l-v.lengthMm,dw=w-v.widthMm;
+ result={estimate:e,physical:v,lengthEstimateMm:round(l),widthEstimateMm:round(w),lengthErrorMm:round(dl),widthErrorMm:round(dw),lengthAbsErrorMm:round(Math.abs(dl)),widthAbsErrorMm:round(Math.abs(dw))};
+ g.textContent='6 marcas completas · compara con la regla.';
+ $('estimate').textContent='Estimación: '+fmt(l)+' × '+fmt(w)+' mm. Error (estimado − real): largo '+signed(dl)+' mm, ancho '+signed(dw)+' mm.';
+ $('save').disabled=busy||state().trials.length>=3||!digest||seen.has(digest);
+}
+function clearPhoto(){epoch++;busy=false;if(url)URL.revokeObjectURL(url);img=null;url=null;points=[];result=null;digest=null;zoom=0;const c=$('canvas');c.width=1;c.height=1;c.className='';$('zoom').textContent='Acercar 1×';for(const k of checks)$(k).checked=false;$('camera').value='';$('gallery').value='';$('qualityPanel').hidden=true;$('marksPanel').hidden=true;$('save').disabled=true;message('fileStatus','Sin foto. JPG o PNG, hasta 10 MB.');}
+async function fileKey(f,bytes){if(globalThis.crypto?.subtle){const hash=await crypto.subtle.digest('SHA-256',bytes);return 'sha:'+Array.from(new Uint8Array(hash)).map(n=>n.toString(16).padStart(2,'0')).join('');}
+ // Offline viewers may not provide WebCrypto; do not claim byte-level duplicate detection.
+ return 'meta:'+f.name+'|'+f.size+'|'+f.lastModified;
+}
+async function loadFile(f){
+ if(!f)return;clearPhoto();const stamp=epoch;busy=true;
+ try{
+  if(!values())throw Error('Primero mide el patrón con una regla e introduce los milímetros.');
+  if(state().trials.length>=3)throw Error('Este patrón ya tiene tres repeticiones. Selecciona el otro.');
+  if(f.size<8||f.size>10485760||!['image/jpeg','image/png'].includes(f.type))throw Error('Usa JPG o PNG de hasta 10 MB.');
+  const bytes=await f.arrayBuffer();const h=new Uint8Array(bytes,0,8),valid=f.type==='image/png'?h.join(',')==='137,80,78,71,13,10,26,10':h[0]===255&&h[1]===216&&h[2]===255;
+  if(!valid)throw Error('El archivo no es una imagen JPG o PNG válida.');
+  const key=await fileKey(f,bytes);if(stamp!==epoch)return;if(seen.has(key))throw Error('Ya registraste esta misma foto. Toma otra.');
+  const candidate=new Image(),u=URL.createObjectURL(f);try{candidate.src=u;await candidate.decode();if(stamp!==epoch){URL.revokeObjectURL(u);return;}if(!candidate.naturalWidth||candidate.naturalWidth>6000||candidate.naturalHeight>6000)throw Error('Imagen fuera del tamaño del ensayo; usa resolución ≤6000 px por lado.');
+   img=candidate;url=u;digest=key;const c=$('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;$('qualityPanel').hidden=false;$('marksPanel').hidden=false;draw();message('fileStatus','Foto cargada localmente. No se enviará. '+(key.startsWith('meta:')?'Este navegador solo detecta repeticiones por datos del archivo; confirma fotos independientes.':''));
+  }catch(e){URL.revokeObjectURL(u);throw e;}
+ }catch(e){if(stamp===epoch)message('fileStatus',e.message,true);}finally{if(stamp===epoch){busy=false;compute();}}
+}
+function bindPattern(){
+ clearPhoto();const v=state().physical;for(const [idx,k] of keys.entries()){$(k).value=v?[v.referenceMm,v.lengthMm,v.widthMm][idx]:'';$(k).disabled=state().trials.length>0;}
+ physicalStatus();render();
+}
+for(const k of checks)$(k).addEventListener('change',compute);
+for(const k of keys)$(k).addEventListener('input',()=>{if(!state().trials.length){state().physical=values();physicalStatus();}});
+$('pattern').addEventListener('change',bindPattern);
+for(const k of ['camera','gallery'])$(k).addEventListener('change',e=>loadFile(e.target.files?.[0]));
+$('canvas').addEventListener('click',e=>{if(!img||busy||points.length>=6)return;const c=e.currentTarget,r=c.getBoundingClientRect(),p={x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height};if(!measure.pointInImage(p,c.width,c.height))return;points.push(p);draw();compute();});
+$('zoom').addEventListener('click',()=>{zoom=(zoom+1)%3;$('canvas').className=['','zoom15','zoom2'][zoom];$('zoom').textContent=['Acercar 1×','Acercar 1,5×','Acercar 2×'][zoom];});
+$('undo').addEventListener('click',()=>{points.pop();draw();compute();});
+$('resetMarks').addEventListener('click',()=>{points=[];draw();compute();});
+$('discard').addEventListener('click',clearPhoto);
+$('save').addEventListener('click',()=>{
+ if(!result||!digest||seen.has(digest)||state().trials.length>=3)return;
+ const data=state();if(data.physical&&data.trials.length&&JSON.stringify(data.physical)!==JSON.stringify(result.physical))return;
+ data.physical={...result.physical};data.trials.push({n:data.trials.length+1,...result,duplicateCheck:digest.startsWith('sha:')?'sha256-local':'metadata-local',_key:digest});seen.add(digest);
+ clearPhoto();for(const k of keys)$(k).disabled=true;physicalStatus();render();
+ message('fileStatus',data.trials.length===3?'Tres fotos registradas. Selecciona el otro patrón o descarga los resultados.':'Repetición guardada. Toma una foto nueva.');
+});
+function stats(trials,field){const x=trials.map(r=>r[field]);return x.length?round(Math.max(...x)-Math.min(...x)):null;}
+function packet(){
+ const data=Object.fromEntries(Object.entries(patterns).map(([k,v])=>[k,{physical:v.physical,trials:v.trials.map(({_key,...trial})=>trial),lengthRangeMm:stats(v.trials,'lengthEstimateMm'),widthRangeMm:stats(v.trials,'widthEstimateMm')}]));
+ return {mode:'paper-pattern-only',method:'photo-two-point-orientative',device:$('device').value.trim(),recordedAt:new Date().toISOString(),patterns:data,clinicalValidation:false};
+}
+function el(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
+function render(){
+ const p=packet(),count=p.patterns.A.trials.length+p.patterns.B.trials.length;$('progress').textContent=count+' de 6 repeticiones';
+ const root=$('results');root.replaceChildren();
+ const lines=['ASTOR · LBM | Ensayo geométrico (papel, no clínico)','Teléfono: '+(p.device||'sin especificar')];
+ for(const [k,v] of Object.entries(p.patterns)){root.append(el('h3','Patrón '+k+' · '+v.trials.length+'/3'));if(!v.trials.length){root.append(el('p','Sin resultados.'));continue;}
+  lines.push('Patrón '+k+' real: '+fmt(v.physical.lengthMm)+' × '+fmt(v.physical.widthMm)+' mm; referencia '+fmt(v.physical.referenceMm)+' mm.');
+  const wrap=el('div','');wrap.className='tableWrap';const t=el('table',''),h=el('tr','');for(const s of ['N°','Largo est. mm','Error largo mm','Ancho est. mm','Error ancho mm'])h.append(el('th',s));t.append(h);
+  for(const r of v.trials){const tr=el('tr','');for(const out of [r.n,fmt(r.lengthEstimateMm),signed(r.lengthErrorMm),fmt(r.widthEstimateMm),signed(r.widthErrorMm)])tr.append(el('td',out));t.append(tr);lines.push('#'+r.n+' est. '+fmt(r.lengthEstimateMm)+'×'+fmt(r.widthEstimateMm)+' mm; error '+signed(r.lengthErrorMm)+' / '+signed(r.widthErrorMm)+' mm; absoluto '+fmt(r.lengthAbsErrorMm)+' / '+fmt(r.widthAbsErrorMm)+' mm.');}
+  wrap.append(t);root.append(wrap,el('p','Rango entre tomas: largo '+fmt(v.lengthRangeMm)+' mm · ancho '+fmt(v.widthRangeMm)+' mm (no tolerancia clínica).'));
+  lines.push('Rango largo/ancho: '+fmt(v.lengthRangeMm)+' / '+fmt(v.widthRangeMm)+' mm.');
+ }
+ lines.push(count===6?'Seis repeticiones registradas. Requiere revisión independiente.':'Registro parcial: '+count+'/6.','No constituye validación clínica; no autoriza fabricación.');
+ $('summary').value=count?lines.join('\n'):'';$('export').disabled=!count;$('copy').disabled=!count;$('finish').textContent=count===6?'Seis repeticiones registradas. Comparte el resumen para revisión independiente; ningún resultado constituye aprobación clínica.':'Registra tres fotos distintas por patrón. Ninguna medición queda aprobada clínicamente.';
+}
+$('device').addEventListener('input',render);
+$('clearPattern').addEventListener('click',()=>{const data=state();if(data.trials.length&&!window.confirm('¿Borrar solo las repeticiones de este patrón?'))return;for(const t of data.trials)seen.delete(t._key);data.trials=[];data.physical=null;bindPattern();});
+$('export').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(packet(),null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ASTOR_resultados_patron_papel.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);});
+$('copy').addEventListener('click',async()=>{const t=$('summary');try{await navigator.clipboard.writeText(t.value);message('finish','Resumen copiado. Comparte solo las medidas del patrón.');}catch{t.focus();t.select();message('finish','Selecciona y copia el resumen manualmente.');}});
+window.addEventListener('pagehide',clearPhoto);
+bindPattern();
+})();
+</script></body></html>
