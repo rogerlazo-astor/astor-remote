@@ -9,7 +9,7 @@ const fixture=Buffer.from('<svg width="600" height="400" xmlns="http://www.w3.or
  const browser=await chromium.launch({...process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{},args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server'],timeout:15000});
  try{
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,deviceScaleFactor:2,hasTouch:true,serviceWorkers:'block'});
-  page.setDefaultTimeout(12000);const errors=[],external=[];page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE:',e.message)});page.on('dialog',d=>d.dismiss());
+  page.setDefaultTimeout(12000);const errors=[],external=[],dialogs=[];page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE:',e.message)});page.on('dialog',d=>{dialogs.push(d.message());return d.dismiss();});
   await page.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin===origin||u.protocol==='blob:'||u.protocol==='data:')return r.continue();external.push(u.origin);return r.abort();});
   await page.addInitScript(()=>{Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>{throw new DOMException('fixture denial','NotAllowedError')}}});});
   console.log('Local app:',origin);await page.goto(origin+'/index.html');await page.waitForFunction(()=>typeof activeRecord==='function'&&activeRecord()?.id);
@@ -36,11 +36,12 @@ const fixture=Buffer.from('<svg width="600" height="400" xmlns="http://www.w3.or
   await page.locator('#measureVerifyBtn').click();assert(!(await page.evaluate(()=>ASTOR_MEASURE.isVerified(activeRecord()))));
   await page.locator('#measureVerifyRight').fill('Patrón B independiente');await page.locator('#measureVerifyBtn').click();assert(await page.evaluate(()=>ASTOR_MEASURE.isVerified(activeRecord())));
   await page.locator('[name="rightLengthCm"]').fill('25.4');assert(!(await page.evaluate(()=>ASTOR_MEASURE.isVerified(activeRecord()))));
+  await page.locator('[data-section="orden"]').click();await page.locator('#astorCopyProductionOrder').click();assert(dialogs.some(s=>s.includes('orden liberada con medidas verificadas')));await page.locator('#astorPrintProductionOrder').click();assert(dialogs.filter(s=>s.includes('orden liberada con medidas verificadas')).length===2);
   await page.locator('[data-section="medir-foto"]').click();await page.locator('#photoMeasureView').selectOption('plantar');assert(await page.locator('#applyPhotoMeasures').isDisabled());
   await page.locator('#newRecordBtn').click();await page.waitForFunction(()=>!photoMeasure.image&&!activeRecord().measurementEstimates);assert(await page.locator('#applyPhotoMeasures').isDisabled());
   await page.locator('[data-section="medir-foto"]').click();
   if(process.env.SCREENSHOT)await page.screenshot({path:process.env.SCREENSHOT,fullPage:true});
   assert.deepEqual(errors,[],'unexpected browser error');assert.deepEqual(external,[],'unexpected external request');
-  console.log('PASS: browser fixture, permission denial/gallery fallback, manual only, '+JSON.stringify({lengthErrorMm:estimated.lengthCm*10-250,widthErrorMm:estimated.widthCm*10-90})+', rotation invariance, quality gate, local verification, invalidation and cross-case reset; zero external requests');
+  console.log('PASS: browser fixture, permission denial/gallery fallback, manual only, '+JSON.stringify({lengthErrorMm:estimated.lengthCm*10-250,widthErrorMm:estimated.widthCm*10-90})+', rotation invariance, quality gate, local verification, invalidation, blocking order copy/print and cross-case reset; zero external requests');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

@@ -174,7 +174,7 @@ function refreshFooter(){
 }
 function navigate(id){moving=true;$('.nav-item[data-section="'+id+'"]')?.click();moving=false;}
 function refresh(focus=false){
- if(!isPatient()){restoreCards();$('#patientProgress').hidden=true;$('#patientFooter').hidden=true;lastSection=section();return;}
+ if(!isPatient()){restoreCards();$('#patientProgress').hidden=true;$('#patientFooter').hidden=true;lastSection=section();if(lastSection==='medir-foto')refreshStored();return;}
  const id=section();if(id==='inicio'){$('#patientProgress').hidden=true;$('#patientFooter').hidden=true;lastSection=id;return;}
  if(id==='ficha'&&lastSection==='inicio'&&step!==0)step=0;
  if(!special&&id!==steps[step]?.id){const at=steps.findIndex(s=>s.id===id);if(at>=0)step=at;else{special=id==='medir-foto';if(!special){navigate('inicio');return refresh(false);}}}
@@ -242,7 +242,7 @@ for(const b of $$('[data-care-path]'))b.addEventListener('click',()=>{step=0;pho
 let timer;
 function onRecords(){
  const id=active()?.id||'';if(id!==lastId){lastId=id;simulations.clear();}clearTimeout(timer);
- timer=setTimeout(()=>{setupGuidance();setupPhotos();if(isPatient()){[...photoCards(),...postureCards()].forEach(refreshCard);refreshGait();if(special)refreshStored();if(section()==='patient-review')refreshReview();refreshFooter();}},40);
+ timer=setTimeout(()=>{setupGuidance();setupPhotos();if(section()==='medir-foto')refreshStored();if(isPatient()){[...photoCards(),...postureCards()].forEach(refreshCard);refreshGait();if(special)refreshStored();if(section()==='patient-review')refreshReview();refreshFooter();}},40);
 }
 window.addEventListener('astor:records',onRecords);
 const observer=new MutationObserver(()=>{const id=section();if(!moving&&id!==lastSection){lastSection=id;refresh(true);}});

@@ -292,8 +292,12 @@
     record.checks = record.checks || {};
     record.fields = record.fields || {};
 
-    record.checks.fabricationProposalApproved =
-      Boolean(document.querySelector('[name="fabricationProposalApproved"]')?.checked);
+    const approved = document.querySelector('[name="fabricationProposalApproved"]');
+    if(approved?.checked&&!window.ASTOR_MEASURE?.isVerified(record)){
+      approved.checked=false;
+      alert("Verifica las medidas de ambos pies antes de aprobar la propuesta.");
+    }
+    record.checks.fabricationProposalApproved=Boolean(approved?.checked);
 
     record.fields.fabricationFinalAdjustments =
       document.querySelector('[name="fabricationFinalAdjustments"]')?.value || "";
@@ -305,6 +309,11 @@
     const record = rec();
     if (!record || !ensureEngine()) {
       if (!record) alert("Primero crea o selecciona un caso.");
+      return;
+    }
+
+    if(!ASTOR_FLOW.released(record)||!ASTOR_FLOW.release(record).ready){
+      alert("Solo se puede copiar o imprimir una orden liberada con medidas verificadas y aprobación vigente.");
       return;
     }
 
@@ -326,6 +335,11 @@
     const record = rec();
     if (!record || !ensureEngine()) {
       if (!record) alert("Primero crea o selecciona un caso.");
+      return;
+    }
+
+    if(!ASTOR_FLOW.released(record)||!ASTOR_FLOW.release(record).ready){
+      alert("Solo se puede copiar o imprimir una orden liberada con medidas verificadas y aprobación vigente.");
       return;
     }
 
@@ -356,9 +370,9 @@
       </head>
       <body>
         <h1>ASTOR Remote Clinic</h1>
-        <p>Orden preliminar de fabricación</p>
+        <p>Orden liberada · piloto local sin autorización de servidor</p>
         <div class="box"><pre>${esc(text)}</pre></div>
-        <footer>Pendiente de validación profesional.</footer>
+        <footer>Uso exclusivo de prueba; no autoriza fabricación clínica real.</footer>
         <script>window.onload=()=>setTimeout(()=>window.print(),300)</script>
       </body>
       </html>
