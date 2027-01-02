@@ -727,6 +727,7 @@ function printManufacturingOrder() {
 <body>
 <header>
   <div>
+    <img src="${esc(new URL('assets/lbm-logo.jpg',document.baseURI).href)}" alt="Laboratorio de Biomecánica de la Marcha (LBM)" style="display:block;width:165px;max-width:100%;height:auto;margin:0 0 7px;object-fit:contain">
     <h1>Orden de Fabricación</h1>
     <p style="margin:0;font-size:13px;color:#607b8e">ASTOR Remote Clinic · Plantillas Ortopédicas</p>
   </div>

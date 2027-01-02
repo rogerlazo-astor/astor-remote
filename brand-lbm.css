@@ -1,0 +1,15 @@
+/* Shared presentation for the exact owner-supplied LBM artwork. Keep proportions. */
+img.lbm-logo{display:block;width:clamp(95px,24vw,148px);height:auto;aspect-ratio:2048/1127;object-fit:contain;background:white;border:1px solid #d6e3e7;border-radius:7px;padding:3px;flex:0 0 auto;max-width:100%}
+.brand,.pg-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand-block img.lbm-logo{width:min(208px,100%);height:auto;max-height:none;padding:6px;border-radius:10px}
+.pg-brand img.lbm-logo{width:clamp(84px,26vw,152px);height:auto;padding:3px}
+.cert-head img.lbm-logo{width:clamp(100px,26vw,148px);height:auto;border:0;padding:0;border-radius:0}
+@media(max-width:520px){
+ .brand img.lbm-logo{width:clamp(82px,25vw,116px)}
+ .pg-brand img.lbm-logo{width:clamp(94px,31vw,122px)}
+ .pg-brand strong{font-size:18px}.pg-brand small{font-size:12px}
+ .pg-shell-header{gap:8px}.pg-text-button{padding:8px 9px;font-size:12px;flex:0 1 auto}
+ .brand strong,.brand b{overflow-wrap:anywhere}.brand small{font-size:.73rem}
+ .nav-link{max-width:106px;text-align:right}
+}
+@media print{.cert-head img.lbm-logo{width:45mm;height:auto;max-width:45mm}}

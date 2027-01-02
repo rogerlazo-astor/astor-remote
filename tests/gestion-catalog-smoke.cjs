@@ -4,8 +4,8 @@ const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..');
-const files={'/gestion.html':'text/html','/gestion.css':'text/css','/gestion.js':'application/javascript','/gestion.rules.js':'application/javascript','/supabase.config.js':'application/javascript','/icon.svg':'image/svg+xml'};
-const srv=http.createServer((req,res)=>{if(!files[req.url]){res.writeHead(404);return res.end()}res.writeHead(200,{'content-type':files[req.url]});res.end(fs.readFileSync(path.join(root,req.url.slice(1))))});
+const files={'/gestion.html':'text/html','/gestion.css':'text/css','/gestion.js':'application/javascript','/gestion.rules.js':'application/javascript','/supabase.config.js':'application/javascript','/icon.svg':'image/svg+xml','/assets/lbm-logo.jpg':'image/jpeg','/brand-lbm.css':'text/css'};
+const srv=http.createServer((req,res)=>{const pathname=new URL(req.url,'http://localhost').pathname;if(!files[pathname]){res.writeHead(404);return res.end()}res.writeHead(200,{'content-type':files[pathname]});res.end(fs.readFileSync(path.join(root,pathname.slice(1))))});
 const fixtures=[{id:'RX',contact_name:'PRUEBA ORDEN',phone:'000000000',city:'TEST',source:'Web ASTOR Remote',care_path:'prescription',stage:'Contactado',version:2},{id:'NO',contact_name:'PRUEBA EVALUACION',phone:'000000000',city:'TEST',source:'Web ASTOR Remote',care_path:'remote-eval',stage:'Contactado',version:2}];
 const prices=[{catalog_version:'TEST',sku:'SKU-1',name:'TRADICIONAL DE PRUEBA',site:'arica',variant:'traditional_pair',price_clp:12345,reference_date:'2026-12-30'},{catalog_version:'TEST',sku:'SKU-2',name:'REALCE DE PRUEBA',site:'iquique',variant:'heel_lift_0_6',price_clp:9876,reference_date:'2026-12-30'},{catalog_version:'TEST',sku:'SKU-3',name:'SERVICIO SIN VALOR',site:'iquique',price_clp:0,reference_date:'2026-12-30'}];
 (async()=>{

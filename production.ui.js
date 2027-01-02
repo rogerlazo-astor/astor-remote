@@ -369,6 +369,7 @@
         </style>
       </head>
       <body>
+        <img src="${esc(new URL('assets/lbm-logo.jpg',document.baseURI).href)}" alt="Laboratorio de Biomecánica de la Marcha (LBM)" style="display:block;width:165px;max-width:100%;height:auto;margin:0 0 7px;object-fit:contain">
         <h1>ASTOR Remote Clinic</h1>
         <p>Orden liberada · piloto local sin autorización de servidor</p>
         <div class="box"><pre>${esc(text)}</pre></div>

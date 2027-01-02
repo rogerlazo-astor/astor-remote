@@ -7,9 +7,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>ASTOR Remote · pedido de prueba</title>
 <link rel="stylesheet" href="pedido.css">
-</head>
+<link rel="stylesheet" href="../brand-lbm.css?v=20270102"><!-- shared LBM artwork -->
+<link rel="icon" href="../icon.svg?v=20270102" type="image/svg+xml"></head>
 <body>
-<header class="screen"><div class="brand"><img src="../icon.svg" alt=""><div><strong>ASTOR</strong><span>Remote Clinic</span></div></div><div class="pill">PILOTO SINTÉTICO</div></header>
+<header class="screen"><div class="brand"><img class="lbm-logo" src="../assets/lbm-logo.jpg" alt="Laboratorio de Biomecánica de la Marcha (LBM)"><div><strong>ASTOR</strong><span>Remote Clinic</span></div></div><div class="pill">PILOTO SINTÉTICO</div></header>
 <main>
 <section class="screen hero"><p class="eyebrow">PUNTO 4 · TRAZABILIDAD</p><h1>Del pedido a la entrega</h1><p>Simulación de un pedido generado por las pruebas SQL. Sin cobro, datos reales, fabricación, DTE ni envío de información.</p>
 <div class="choices"><button id="pickup" aria-pressed="true" type="button">Muestra: retiro</button><button id="shipping" aria-pressed="false" type="button">Muestra: despacho</button></div>
@@ -17,7 +18,7 @@
 <p class="notice">Para venta real: validar identidad profesional, dimensiones, precios e impuestos, emisor y flete. El reembolso depende de la entidad; no se garantiza.</p></section>
 <section class="screen controls"><h2>Paquete de entrega de prueba</h2><ul><li>Receta original: conservar y adjuntar desde el archivo autorizado del paciente; esta muestra no crea recetas.</li><li>Comprobante tributario: emitir en el sistema autorizado con emisor, RUT y folio reales; este visor no lo emite.</li><li>Certificado de compra: ver muestra con cantidades, importes y referencia del pago conciliado.</li></ul><button type="button" id="print">Imprimir muestra del certificado</button><p id="status" role="status"></p></section>
 <article id="certificate" hidden>
-<div class="cert-head"><div><strong>ASTOR · Remote Clinic</strong><p>Certificado de compra · muestra</p></div><img src="../icon.svg" alt="ASTOR"></div>
+<div class="cert-head"><div><strong>ASTOR · Remote Clinic</strong><p>Certificado de compra · muestra</p></div><img class="lbm-logo" src="../assets/lbm-logo.jpg" alt="Laboratorio de Biomecánica de la Marcha (LBM)"></div>
 <div class="warning" id="mode"></div>
 <dl id="certRows"></dl>
 <table><thead><tr><th>Artículo</th><th>Cant.</th><th>Importe simulado</th></tr></thead><tbody id="lineItems"></tbody><tfoot><tr><th colspan="2">Total de prueba</th><td id="total"></td></tr></tfoot></table>

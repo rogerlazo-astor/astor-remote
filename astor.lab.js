@@ -534,6 +534,7 @@
         <div class="card">
           <div class="head">
             <div>
+              <img src="${esc(new URL('assets/lbm-logo.jpg',document.baseURI).href)}" alt="Laboratorio de Biomecánica de la Marcha (LBM)" style="display:block;width:165px;max-width:100%;height:auto;margin:0 0 7px;object-fit:contain">
               <h1>ASTOR LAB</h1>
               <strong>${esc(record.fields?.fullName || "Sin nombre")}</strong>
               <div>${esc(record.code || "")}</div>

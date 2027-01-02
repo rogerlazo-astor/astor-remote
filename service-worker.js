@@ -1,4 +1,4 @@
-const CACHE_NAME = 'astor-remote-pilot-20270102-measure';
+const CACHE_NAME = 'astor-remote-pilot-20270102-lbm';
 const ASSETS = [
   './',
   './index.html',
@@ -32,6 +32,8 @@ const ASSETS = [
   './js/data/materials.library.js',
   './manifest.webmanifest',
   './icon.svg',
+  './assets/lbm-logo.jpg',
+  './brand-lbm.css',
   './photo-guide.svg'
 ];
 

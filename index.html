@@ -8,7 +8,7 @@
   <meta name="description" content="ASTOR Remote Clinic: evaluación remota para órtesis plantares personalizadas.">
   <title>ASTOR Remote Clinic</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icon.svg?v=20270102" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="styles.modules.css">
   <link rel="stylesheet" href="production.ui.css">
@@ -17,13 +17,14 @@
   <link rel="stylesheet" href="cloud.sync.css">
   <link rel="stylesheet" href="funnel.css">
   <link rel="stylesheet" href="patient-guide.css?v=20261230d">
+<link rel="stylesheet" href="brand-lbm.css?v=20270102"><!-- shared LBM artwork -->
 </head>
 
 <body class="patient-mode">
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand-block">
-        <img class="brand-logo" src="icon.svg" alt="ASTOR">
+        <img class="brand-logo lbm-logo" src="assets/lbm-logo.jpg" alt="Laboratorio de Biomecánica de la Marcha (LBM)">
         <div>
           <h1>ASTOR Remote Clinic</h1>
           <p>Laboratorio de Biomecánica de la Marcha</p>
@@ -82,15 +83,11 @@
         <button id="exportBtn" class="ghost-btn" type="button">Exportar ficha</button>
         <button id="demoRecordBtn" class="ghost-btn" type="button" title="Crea un caso de ejemplo para explorar la app">✦ Caso de ejemplo</button>
       </div>
-
-      <div class="astor-brand">
-        <img src="icon.svg" alt="ASTOR Centro Ortopédico">
-      </div>
     </aside>
 
     <main class="main-panel">
       <header id="patientShellHeader" class="pg-shell-header">
-        <button class="pg-brand" type="button" id="pgHome"><img src="icon.svg" alt=""><span><strong>ASTOR</strong><small>Remote Clinic</small></span></button>
+        <button class="pg-brand" type="button" id="pgHome"><img class="lbm-logo" src="assets/lbm-logo.jpg" alt="Laboratorio de Biomecánica de la Marcha (LBM)"><span><strong>ASTOR</strong><small>Remote Clinic</small></span></button>
         <button class="pg-text-button" id="pgModeSwitch" type="button">Panel del equipo <span aria-hidden="true">↗</span></button>
       </header>
       <section id="patientProgress" class="pg-progress" hidden aria-label="Paso de atención">
@@ -1058,13 +1055,13 @@
 
   <script src="measurement.rules.js?v=20270102"></script>
   <script src="workflow.rules.js?v=20270102"></script>
-  <script src="app.js?v=20270102"></script>
+  <script src="app.js?v=20270102-lbm"></script>
   <script src="app.mvp.js?v=20261230c"></script>
-  <script src="app.modules.js?v=20270102"></script>
+  <script src="app.modules.js?v=20270102-lbm"></script>
   <script src="js/engines/fabrication.engine.js?v=20261230c"></script>
   <script src="js/data/materials.library.js?v=20261230c"></script>
-  <script src="production.ui.js?v=20270102"></script>
-  <script src="astor.lab.js?v=20270102"></script>
+  <script src="production.ui.js?v=20270102-lbm"></script>
+  <script src="astor.lab.js?v=20270102-lbm"></script>
   <script src="reception.lab.js?v=20261230c"></script>
   <!-- Supabase SDK intentionally omitted in local pilot; configure authenticated staging before activation. -->
   <script src="supabase.config.js?v=20261230c"></script>
