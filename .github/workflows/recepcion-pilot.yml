@@ -1,7 +1,7 @@
 name: Verificar piloto ASTOR Remote
 on:
   pull_request:
-    branches: ['recovery/astor-remote-20261230', 'pilot/recepcion-segura-20270101', 'pilot/cotizacion-segura-20270101']
+    branches: ['recovery/astor-remote-20261230', 'pilot/recepcion-segura-20270101', 'pilot/cotizacion-segura-20270101', 'pilot/medicion-segura-20270102']
   workflow_dispatch:
 jobs:
   verify:
@@ -17,7 +17,9 @@ jobs:
       - run: npm ci --prefix tests/intake-local
       - run: npm test --prefix tests/intake-local
       - run: node tests/intake-local/test-quote.mjs
+      - run: node tests/intake-local/test-order.mjs
       - name: Prueba de interfaz de medición con Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/astor-browser" --no-audit --no-fund --no-package-lock playwright@1.58.2
           NODE_PATH="$RUNNER_TEMP/astor-browser/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node tests/measurement-browser-smoke.cjs
+          NODE_PATH="$RUNNER_TEMP/astor-browser/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node tests/order-document-browser.cjs

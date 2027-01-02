@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>ASTOR Remote · pedido de prueba</title>
+<link rel="stylesheet" href="pedido.css">
+</head>
+<body>
+<header class="screen"><div class="brand"><img src="../icon.svg" alt=""><div><strong>ASTOR</strong><span>Remote Clinic</span></div></div><div class="pill">PILOTO SINTÉTICO</div></header>
+<main>
+<section class="screen hero"><p class="eyebrow">PUNTO 4 · TRAZABILIDAD</p><h1>Del pedido a la entrega</h1><p>Simulación de un pedido generado por las pruebas SQL. Sin cobro, datos reales, fabricación, DTE ni envío de información.</p>
+<div class="choices"><button id="pickup" aria-pressed="true" type="button">Muestra: retiro</button><button id="shipping" aria-pressed="false" type="button">Muestra: despacho</button></div>
+<ol id="timeline" aria-label="Flujo de prueba"></ol>
+<p class="notice">Para venta real: validar identidad profesional, dimensiones, precios e impuestos, emisor y flete. El reembolso depende de la entidad; no se garantiza.</p></section>
+<section class="screen controls"><h2>Paquete de entrega de prueba</h2><ul><li>Receta original: conservar y adjuntar desde el archivo autorizado del paciente; esta muestra no crea recetas.</li><li>Comprobante tributario: emitir en el sistema autorizado con emisor, RUT y folio reales; este visor no lo emite.</li><li>Certificado de compra: ver muestra con cantidades, importes y referencia del pago conciliado.</li></ul><button type="button" id="print">Imprimir muestra del certificado</button><p id="status" role="status"></p></section>
+<article id="certificate" hidden>
+<div class="cert-head"><div><strong>ASTOR · Remote Clinic</strong><p>Certificado de compra · muestra</p></div><img src="../icon.svg" alt="ASTOR"></div>
+<div class="warning" id="mode"></div>
+<dl id="certRows"></dl>
+<table><thead><tr><th>Artículo</th><th>Cant.</th><th>Importe simulado</th></tr></thead><tbody id="lineItems"></tbody><tfoot><tr><th colspan="2">Total de prueba</th><td id="total"></td></tr></tfoot></table>
+<p class="cert-note">No representa un comprobante tributario, una certificación de atención, un pago real ni un documento aceptado por Fonasa/Isapre. Para entrega real, comprobar receta, emisor/RUT, paciente/RUN, folio y referencia de pago aceptada, y obtener firma del responsable.</p>
+<div class="signature">Firma y contacto de emisor autorizado: pendientes de validación.</div>
+<p class="bottom">NO PRESENTAR A UNA ENTIDAD FINANCIADORA · Solo validación de formato</p>
+</article>
+</main>
+<script src="../order-document.rules.js"></script>
+<script src="pedido-fixtures.js"></script>
+<script src="pedido.js"></script>
+</body></html>
