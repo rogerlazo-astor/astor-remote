@@ -147,6 +147,9 @@ await serviceLogin();const lb=[t.id,t.version,tv.evidence.id,U.lab,'release'];co
 await login('lab');t=await mr('release',[t.id,t.version,tv.evidence.id,hashL,hashR,'TEST-REC']);ok(t.status==='released','Cotejo de laboratorio permite liberar');
 console.log('TRUSTED SQL CASES',passed-beforeTrusted);
 const beforeAdmission=passed;
+await login('patient');const oldIntake=(await query("insert into public.astor_intake_cases(owner_id,reviewer_id,modality,details) values($1,$2,'prescription',$3::jsonb) returning id",[U.patient,U.reviewer,JSON.stringify({fixture:'TEST-LEGACY'})])).rows[0].id;
+const oldPath=U.patient+'/'+oldIntake+'/prescription.png';
+await query("insert into storage.objects(bucket_id,name) values('astor-intake-pilot',$1)",[oldPath]);
 await run('reset role');await run(readFileSync(new URL('supabase/staging/astor_admission_pilot.sql',root),'utf8'));
 const as=async()=>(await query('select public.astor_pilot_admission_status() v')).rows[0].v;
 const ac=async(v,op,target=null)=>(await query('select public.astor_pilot_admission_change($1,$2,$3,$4) v',[v,op,target,'TEST-CONTROL'])).rows[0].v;
@@ -158,6 +161,16 @@ let g=await ac(1,'open');await no(()=>ac(1,'admit',U.patient),'Versión anterior
 await login('patient');await no(fresh,'Membresía existente no sustituye invitación');ok(!('admissions'in await as()),'Paciente no obtiene lista de invitaciones');
 await login('admin');g=await ac(g.version,'admit',U.patient);ok(g.admissions.some(x=>x.user_id===U.patient&&x.enabled),'Admision explícita registrada');
 await login('patient');ok((await as()).canCreate,'Paciente habilitado para nueva recepción');
+const legacyNew=()=>query("insert into public.astor_intake_cases(owner_id,reviewer_id,modality) values($1,$2,'prescription')",[U.patient,U.reviewer]);
+await no(legacyNew,'Aunque el piloto de receta esté abierto, la ruta clínica antigua no admite nuevos casos');
+await no(()=>query("update public.astor_intake_cases set details='{}' where id=$1",[oldIntake]),'Historia clínica antigua de solo lectura');
+await no(()=>query("insert into storage.objects(bucket_id,name) values('astor-intake-pilot',$1)",[U.patient+'/'+oldIntake+'/studyReport.png']),'No agregar multimedia a ruta antigua');
+ok((await query("update storage.objects set name=name where bucket_id='astor-intake-pilot' and name=$1 returning id",[oldPath])).rows.length===0,'No modificar multimedia histórica');
+ok((await query("delete from storage.objects where bucket_id='astor-intake-pilot' and name=$1 returning id",[oldPath])).rows.length===0,'No borrar multimedia histórica');
+ok((await query('select id from public.astor_intake_cases where id=$1',[oldIntake])).rows.length===1&&(await query('select id from storage.objects where name=$1',[oldPath])).rows.length===1,'Historial y archivo propio siguen legibles sin escritura');
+await run('reset role');await run('grant insert, update, delete on public.astor_intake_cases to authenticated');await login('patient');await no(legacyNew,'Un grant posterior no vence política restrictiva histórica');
+ok((await query("update public.astor_intake_cases set details='{}' where id=$1 returning id",[oldIntake])).rows.length===0,'Grant accidental no permite editar historial');
+await run('reset role');await run('revoke insert,update,delete on public.astor_intake_cases from authenticated');await login('patient');
 const rx8=await intake('patient','arica');
 await login('admin');g=await ac(g.version,'pause');
 await login('reviewer');await no(()=>create(rx8,rxFor('arica'),pickup),'Pausa bloquea pedido nuevo desde orden ya revisada');

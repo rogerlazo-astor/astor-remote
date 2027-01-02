@@ -68,11 +68,12 @@ try{
  check(refs.payments===refs.unique_payments&&refs.docs===refs.unique_docs&&refs.payments>=3&&refs.docs>=2,'No se duplica abono ni documento externo al recuperar');
  const staffLeads=await rest('reviewer','astor_remote_leads'),patientLeads=await rest('patient','astor_remote_leads');
  check(staffLeads.ok&&staffLeads.json.some(x=>x.contact_name==='TEST-LEAD')&&(!patientLeads.ok||patientLeads.json.length===0),'Cola comercial visible solo para equipo');
- // Continue the closed-gate existing draft and verify identity sequence, no new receipts created.
+ // Historical intake remains read-only; only the selected prescription workflow is active.
  const legacyCase=g['public.astor_intake_cases'][0];
- // A legacy draft update keeps its status; existing legacy audit is preserved but creates no event.
+ // Existing records remain accessible, never edited through the old route.
  const upd=await rest('patient','astor_intake_cases?id=eq.'+legacyCase.id+'&version=eq.'+legacyCase.version,'PATCH',{details:{fixture:'TEST-LEGACY',resumed:'TEST-AFTER-RESTORE'}});
- check(upd.ok&&upd.json?.[0]?.version===Number(legacyCase.version)+1,'Borrador existente puede continuar en destino aislado');
+ check(!upd.ok&&(await rest('patient','astor_intake_cases?id=eq.'+legacyCase.id)).json?.[0]?.version===legacyCase.version,'Borrador histórico conservado de solo lectura tras recuperación');
+ check(!(await rest('patient','astor_intake_cases','POST',{owner_id:users.patient,reviewer_id:users.reviewer,modality:'prescription'})).ok,'Ruta antigua no permite nuevas recepciones tras recuperar');
  // Admission changes are deliberately limited to a withdrawal, never opening the gate.
  const status=need(await rpc('admin','astor_pilot_admission_status'),'control');
  const invited=status.admissions.find(x=>x.enabled&&x.user_id===users.patient);assert(invited);

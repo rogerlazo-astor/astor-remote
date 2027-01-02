@@ -1,7 +1,7 @@
 name: ASTOR respaldo integral sintético
 on:
   pull_request:
-    branches: ['pilot/documento-externo-20270102']
+    branches: ['pilot/documento-externo-20270102','pilot/respaldo-integral-20270102']
   workflow_dispatch:
 permissions:
   contents: read

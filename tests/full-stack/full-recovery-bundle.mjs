@@ -21,7 +21,7 @@ const quota='astor_order_private.verifier_attempts';
 const qi=x=>'"'+x.replace(/"/g,'""')+'"';
 const qt=t=>t.split('.').map(qi).join('.');
 const sortRows=a=>a.map(x=>JSON.stringify(x)).sort();
-const equalRows=(a,b)=>assert.deepEqual(sortRows(a),sortRows(b));
+const equalRows=(a,b)=>assert.equal(hash(JSON.stringify(sortRows(a))),hash(JSON.stringify(sortRows(b))),'Restored row-set digest mismatch');
 const readRows=async(db,t)=>(await db.query('select to_jsonb(t) row from '+qt(t)+' t order by to_jsonb(t)::text')).rows.map(r=>r.row);
 async function inventory(db){
  const names=(await db.query("select schemaname||'.'||tablename as t from pg_tables where schemaname in ('astor_order_private','astor_intake_private') or (schemaname='public' and tablename like 'astor_%') order by 1")).rows.map(r=>r.t);
@@ -91,7 +91,7 @@ export async function exportFull({db,users,req,service,archive,keyPath}){
   assert.deepEqual(before,await files(db));for(const f of objects){const r=await req('/storage/v1/object/authenticated/'+f.bucket+'/'+f.path,{key:service,token:service});assert(r.ok&&hash(r.bytes)===f.sha256);}
   const p=validate({mode,schemaHash:schemaHash(),users,groups:g,buckets:b,objects,excludedQuotaCount:quotaCount});
   const raw=Buffer.from(JSON.stringify(p)),enc=seal(raw,key);
-  writeFileSync(archive,enc,{flag:'wx',mode:0o600});assert.deepEqual(openSealed(enc,key),raw);
+  writeFileSync(archive,enc,{flag:'wx',mode:0o600});assert.equal(hash(openSealed(enc,key)),hash(raw),'Archive round-trip mismatch');
   const tampered=Buffer.from(enc);tampered[15]^=1;assert.throws(()=>openSealed(tampered,key));assert.throws(()=>openSealed(enc,randomBytes(32)));
   console.log('FULL BACKUP PASS: encrypted synthetic snapshot, '+tableNames.length+' tables, '+Object.values(g).flat().length+' rows, '+objects.length+' private objects; tamper/wrong key rejected; no session tokens included.');
  }catch(e){await db.query('rollback').catch(()=>{});throw e}
