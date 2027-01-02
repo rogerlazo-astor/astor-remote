@@ -34,7 +34,7 @@ const frontOrigin='http://127.0.0.1:4173';
 async function edge(token,body,origin=frontOrigin){
  return req('/functions/v1/astor-trusted-verify',{method:'POST',token,body,headers:{Origin:origin}});
 }
-async function verify(token,body){const r=await edge(token,body);if(!r.ok||!r.json?.verified)throw Error('Edge verification denied HTTP '+r.status);return r.json;}
+async function verify(token,body){const r=await edge(token,body);if(!r.ok||!r.json?.verified)throw Error('Edge verification denied HTTP '+r.status);assert.equal(r.cors,frontOrigin,'Edge actual CORS exacto');return r.json;}
 const verified=(role,o,e,phase)=>verify(tokens[role],{orderId:o.id,version:Number(o.version),evidenceId:e.id,phase});
 async function rejects(p){try{await p;return false}catch{return true}}
 async function req(path,{method='GET',token=null,key=anon,body,headers={}}={}){
@@ -42,7 +42,7 @@ async function req(path,{method='GET',token=null,key=anon,body,headers={}}={}){
  const opts={method,headers:{apikey:key,...token?{Authorization:'Bearer '+token}:{},...headers}};
  if(body!==undefined){if(Buffer.isBuffer(body))opts.body=body;else {opts.body=JSON.stringify(body);opts.headers['Content-Type']='application/json';}}
  const r=await fetch(u,opts);const bytes=Buffer.from(await r.arrayBuffer());let json=null;try{json=JSON.parse(bytes.toString('utf8'))}catch{}
- return {ok:r.ok,status:r.status,json,bytes};
+ return {ok:r.ok,status:r.status,json,bytes,cors:r.headers.get('access-control-allow-origin')};
 }
 function need(r,label){if(!r.ok)throw Error(label+' HTTP '+r.status+' '+String(r.json?.message||r.json?.error||r.json?.msg||'').slice(0,150));return r.json;}
 const rest=(role,path,method='GET',body)=>req('/rest/v1/'+path,{method,token:tokens[role],body,headers:{Prefer:'return=representation'}});
@@ -162,7 +162,10 @@ try{
    check(denied(await edge(tokens[role],input,'https://other.example')),'Edge rechaza origen distinto');
    check(denied(await edge(tokens[role],{...input,actor:users[role]})),'Edge rechaza actor enviado por cliente');
    const preflight=await fetch(apiOrigin+'/functions/v1/astor-trusted-verify',{method:'OPTIONS',headers:{Origin:frontOrigin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,apikey,content-type'}});
-   check(preflight.ok&&preflight.headers.get('access-control-allow-origin')===frontOrigin,'CORS autoriza solo origen exacto del portal');
+   const allowedCors=preflight.headers.get('access-control-allow-origin');
+   console.log('EDGE local preflight HTTP',preflight.status,'CORS',allowedCors===frontOrigin?'exact':allowedCors==='*'?'gateway-wildcard':'none');
+   check(preflight.ok&&[frontOrigin,'*'].includes(allowedCors),'Preflight permite portal; respuesta real debe limitar origen');
+   const noUser=await edge(null,input);check(!noUser.ok,'Edge sin JWT de usuario rechaza petición');
    const t=need(await req('/auth/v1/token?grant_type=password',{method:'POST',body:{email:'astor-ci-reviewer@example.com',password:pass}}),'segunda sesión');
    const out=await req('/auth/v1/logout?scope=local',{method:'POST',token:t.access_token});
    check(out.ok&&denied(await edge(t.access_token,input)),'Sesión terminada no obtiene cotejo en Edge');

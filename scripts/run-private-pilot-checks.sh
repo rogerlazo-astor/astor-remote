@@ -44,7 +44,7 @@ test ! -f "$WORK/supabase/.temp/project-ref"
 # Copy only the staged verifier; never copy/deploy the OCR function or real data.
 mkdir -p "$WORK/supabase/functions"
 cp -R supabase/staging/functions/astor-trusted-verify "$WORK/supabase/functions/"
-node -e 'const fs=require("node:fs"),p=process.argv[1],s=fs.readFileSync(p,"utf8");if(!s.startsWith("{")||/"functions"\s*:/.test(s))throw Error("Unexpected local config");fs.writeFileSync(p,s.replace("{","{\n  \"functions\": {\"astor-trusted-verify\": {\"verify_jwt\": true}}, "));' "$WORK/supabase/config.jsonc"
+node -e 'const fs=require("node:fs"),p=process.argv[1],s=fs.readFileSync(p,"utf8");if(!s.startsWith("{")||/"functions"\s*:/.test(s))throw Error("Unexpected local config");fs.writeFileSync(p,s.replace("{","{\n  \"functions\": {\"astor-trusted-verify\": {\"verify_jwt\": false}}, "));' "$WORK/supabase/config.jsonc"
 printf 'ASTOR_VERIFIER_MODE=synthetic-local\nASTOR_VERIFIER_ORIGIN=http://127.0.0.1:4173\n' > "$WORK/supabase/functions/.env"
 # The runner is disposable, no production secrets nor link commands.
  "$CLI" config validate --workdir "$WORK" >/dev/null
@@ -54,7 +54,10 @@ if ! "$CLI" start --workdir "$WORK" --exclude realtime,studio,logflare,vector,su
 fi
 "$CLI" status --workdir "$WORK" -o env --override-name api.url=ASTOR_CI_URL --override-name db.url=ASTOR_CI_DB --override-name auth.anon_key=ASTOR_CI_ANON --override-name auth.service_role_key=ASTOR_CI_SERVICE > "$STATUS"
 chmod 600 "$STATUS"
-CHROMIUM_PATH="$CHROME" node tests/full-stack/test-local-services.mjs "$STATUS"
+if ! CHROMIUM_PATH="$CHROME" node tests/full-stack/test-local-services.mjs "$STATUS"; then
+  docker logs "supabase_edge_runtime_$PROJECT_ID" 2>&1 | grep -F 'ASTOR_SYNTHETIC_DIAG' | tail -5 || true
+  exit 1
+fi
 # Restore into an independently initialized empty local stack with distinct project id.
 "$CLI" stop --workdir "$WORK" --no-backup >/dev/null 2>&1
 rm -f "$WORK/supabase/config.jsonc"

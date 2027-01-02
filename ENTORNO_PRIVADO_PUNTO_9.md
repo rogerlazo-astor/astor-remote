@@ -27,7 +27,7 @@ automatizado, no un servidor persistente accesible desde un teléfono.
   alojados conocidos quedan excluidos. El navegador tampoco habilita cotejo de servidor
   si falta la bandera expresa de configuración. El archivo está fuera de la ruta automática
   de funciones: solamente se copia al entorno sintético deliberadamente.
-- Valida JWT con GoTrue y comprueba la existencia de la sesión activa en servidor antes
+- En el ensayo local el gateway deja pasar OPTIONS y la función valida de manera independiente cada POST (no confía en el verificador JWT legado del gateway). Valida JWT con GoTrue y comprueba la existencia de la sesión activa en servidor antes
   de reservar y confirmar. Autoriza por asignación vigente y versión, nunca por actor
   suministrado por navegador. Exige origen exacto y CORS limitado. Un rechazo no entrega
   rutas, bytes, claves ni detalles internos.
